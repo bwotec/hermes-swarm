@@ -1,0 +1,36 @@
+# Tooling configuration only — Swarm Board is a native Hermes manifest v2
+# plugin with zero third-party runtime dependencies.
+#
+# There is deliberately NO [project] table here: Hermes' plugin loader treats
+# a pyproject with [project] as owning packaging/workspace dependencies. Keeping
+# this file tooling-only ensures plugin.yaml's `python_dependencies: []` stays
+# the single source of truth checked by `hermes plugins validate`.
+#
+# Lint and type tools live in an isolated Hermes PM environment managed by
+# `scripts/check.sh` (`swarm-board-dev`), never installed into Hermes' own venv
+# or system Python.
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = [".venv", "build", "docs"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PL", "C4", "RET"]
+ignore = ["PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR0913"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+explicit_package_bases = true
+ignore_missing_imports = true
+files = ["swarm_board", "tests"]

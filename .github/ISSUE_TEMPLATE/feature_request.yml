@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose an enhancement or new capability for Swarm
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the workflow gap or coordination problem you want to solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: How should Swarm behave for Leads, Members, CLI operators, or Desktop users?
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Compatibility and constraints
+      description: Note any impact on `delegation.backend`, `swarm.db` schema, read-only Desktop boundaries, or Hermes Agent APIs.

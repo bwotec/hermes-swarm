@@ -1,0 +1,43 @@
+manifest_version: 2
+name: swarm-board
+version: "1.0.0-beta.1"
+description: >-
+  Coordinated agent swarms on top of native delegate_task: durable board with
+  @mentions, cursors, deterministic stall/overview projection, and a read-only
+  Desktop pane. Keeps delegation.backend (model_map) untouched.
+author: Bruno Oliveira (bwoliveira)
+license: MIT
+homepage: https://github.com/bwotec/hermes-swarm
+kind: standalone
+platforms: [linux, macos]
+requires_hermes: ">=1.0.0"
+provides_tools: [swarm_admin, swarm_post, swarm_read]
+provides_hooks: [subagent_start, subagent_stop, post_tool_call, pre_llm_call, pre_api_request, transform_llm_output]
+provides_middleware: [tool_request]
+requires_env: []
+python_dependencies: []
+capabilities: []
+config_schema:
+  language:
+    type: str
+    choices: [auto, en, pt-BR]
+    default: auto
+    label: Language
+  stall_minutes:
+    type: int
+    default: 10
+    label: Stall threshold (minutes)
+  retention_days:
+    type: int
+    default: 30
+    label: Closed Swarm retention (days)
+  max_live_members:
+    type: int
+    default: 8
+    label: Max live Members per Swarm
+  member_models:
+    type: str
+    choices: [auto, subagents, main, routes]
+    default: auto
+    label: Member models
+    description: "Which model Swarm Members run on. The coordinator is always this chat, on its own model. auto (default): follows the delegation backend; with model routes on, fits each Member to a configured route, falling back to the default route; otherwise uses the subagent configuration. subagents: the subagent configuration; with model routes on, that is the default route. main: the main model; with model routes on, Members run on the route that carries the main model, at that route's effort. routes: the best model route for each Member's kind of work (needs model routes)."

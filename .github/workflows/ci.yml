@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Portable checks only. `hermes plugins validate` and `tests/desktop/*.test.mjs`
+# require an installed Hermes Agent runtime and Hermes Desktop source tree, so
+# they are intentionally omitted here rather than skipped silently.
+jobs:
+  python-tests:
+    name: Python unit tests (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run stdlib unit tests
+        run: |
+          set -euo pipefail
+          out="$(mktemp)"
+          trap 'rm -f "$out"' EXIT
+          python -I -m unittest discover -s tests -t . -v 2>&1 | tee "$out"
+          count="$(sed -n 's/^Ran \([0-9]*\) tests\?.*/\1/p' "$out" | tail -1)"
+          if [ -z "$count" ] || [ "$count" -eq 0 ]; then
+            echo "ERROR: unittest ran 0 tests" >&2
+            exit 1
+          fi
+
+  desktop-syntax:
+    name: Desktop plugin ESM syntax check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+
+      - name: Check desktop/plugin.js ESM syntax
+        run: node --input-type=module --check < desktop/plugin.js

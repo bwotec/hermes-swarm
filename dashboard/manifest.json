@@ -1,0 +1,9 @@
+{
+  "name": "swarm-board",
+  "version": "1.0.0-beta.1",
+  "tab": {
+    "path": "/swarm-board",
+    "hidden": true
+  },
+  "api": "plugin_api.py"
+}
