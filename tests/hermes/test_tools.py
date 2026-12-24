@@ -120,11 +120,18 @@ class TestRegistration(PluginTestCase):
             ]
         self.assertEqual(hits, [])
 
-    def test_manifest_config_schema_declares_four_settings(self) -> None:
+    def test_manifest_config_schema_declares_every_setting(self) -> None:
         schema = _manifest_config_schema()
         self.assertEqual(
             set(schema),
-            {"language", "stall_minutes", "retention_days", "max_live_members", "member_models"},
+            {
+                "language",
+                "stall_minutes",
+                "retention_days",
+                "max_live_members",
+                "member_models",
+                "member_presets_file",
+            },
         )
         self.assertEqual(schema["language"]["type"], "str")
         self.assertEqual(schema["language"]["choices"], "[auto, en, pt-BR]")
@@ -133,6 +140,8 @@ class TestRegistration(PluginTestCase):
         for key, default in expected_ints.items():
             self.assertEqual(schema[key]["type"], "int", key)
             self.assertEqual(schema[key]["default"], default, key)
+        self.assertEqual(schema["member_presets_file"]["type"], "str")
+        self.assertEqual(schema["member_presets_file"]["default"], '""')
 
 
 def _wave_warnings(warnings: list[str]) -> list[str]:

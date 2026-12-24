@@ -41,3 +41,8 @@ config_schema:
     default: auto
     label: Member models
     description: "Which model Swarm Members run on. The coordinator is always this chat, on its own model. auto (default): follows the delegation backend; with model routes on, fits each Member to a configured route, falling back to the default route; otherwise uses the subagent configuration. subagents: the subagent configuration; with model routes on, that is the default route. main: the main model; with model routes on, Members run on the route that carries the main model, at that route's effort. routes: the best model route for each Member's kind of work (needs model routes)."
+  member_presets_file:
+    type: str
+    default: ""
+    label: Member presets file
+    description: "Optional path to a JSON or YAML file of reusable Member definitions. swarm_admin(action=\"presets\") lists them and start/enlist expand a preset named in members. Empty: members.yaml beside the Swarm Board database, when that file exists."

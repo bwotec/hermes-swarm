@@ -217,6 +217,8 @@ They store no free text, raw prompts, or full transcripts.
 Member transcripts stay inside Hermes.
 The Desktop pane reads them on demand through `session.transcript` without copying them into `swarm.db`.
 
+Member presets live in their own file, `$HERMES_HOME/plugin-data/swarm-board/members.yaml` (or the file `member_presets_file` names), which you write and the plugin only reads: see [House Members (presets)](../README.md#house-members-presets). It is read on each `start`, `enlist` and `presets` call and holds Board-safe briefs in clear text.
+
 ## What the plugin does not do
 
 The plugin itself writes no files outside its own profile database:
@@ -230,7 +232,7 @@ The plugin itself writes no files outside its own profile database:
 
 ## Settings
 
-Run `hermes plugins config swarm-board` in an interactive terminal to open the settings editor for the five plugin settings, or redirect input or output to print the plain listing and configuration keys.
+Run `hermes plugins config swarm-board` in an interactive terminal to open the settings editor for the six plugin settings, or redirect input or output to print the plain listing and configuration keys.
 You can also change them in Hermes Desktop under **Settings**, then **Plugins**.
 
 ```bash
@@ -249,16 +251,19 @@ swarm-board settings:
     plugins.entries.swarm-board.settings.max_live_members
   Member models: auto
     plugins.entries.swarm-board.settings.member_models — Which model Swarm Members run on. The coordinator is always this chat, on its own model. auto (default): follows the delegation backend; with model routes on, fits each Member to a configured route, falling back to the default route; otherwise uses the subagent configuration. subagents: the subagent configuration; with model routes on, that is the default route. main: the main model; with model routes on, Members run on the route that carries the main model, at that route's effort. routes: the best model route for each Member's kind of work (needs model routes).
+  Member presets file: (empty)
+    plugins.entries.swarm-board.settings.member_presets_file — Optional path to a JSON or YAML file of reusable Member definitions. Empty: members.yaml beside the Swarm Board database, when that file exists.
 Run `hermes plugins config swarm-board` in a terminal to change them.
 ```
 
-The five settings control the following behavior:
+The six settings control the following behavior:
 
 - `language` accepts `auto` (default), `en`, or `pt-BR`, and treats any other value as `auto`. In `auto`, Portuguese in the Desktop locale or Hermes `display.language` resolves to `pt-BR`, and every other value resolves to `en`. Only the Desktop pane and its Desktop entry points translate. CLI output, `/swarm-board` replies, tools, skills, and authored Swarm content stay untranslated.
 - `stall_minutes` defaults to `10`. A Stall occurs on an active Swarm when unfinished work remains and no Member has a confirmed active Run. It also requires at least `stall_minutes` since the latest Swarm creation, Board post, or Run end. A silent open Run past three times this window reads as unconfirmed (`run_unconfirmed`), not completed.
 - `max_live_members` defaults to `8`. This limit excludes the Lead (`coordinator`) and counts every other Member whose state is not `killed`, including `planned` and `stopped` Members, until they are killed.
 - `retention_days` defaults to `30`. This value sets only the dry-run age threshold for `hermes swarm-board prune` on closed Swarms and never triggers automatic deletion.
 - `member_models` accepts `auto` (default), `subagents`, `main`, or `routes`, and reads any other value as `auto`. Stored explicit values (`subagents`, `main`, `routes`) always win over `auto`. The Lead session always stays on its own model. `auto` reads `delegation.backend` live on every resolve: when `delegation.backend` is `model_map`, it acts as `routes` (fitting each Member to a configured route by name and description, with `start` and `enlist` returning a `notes` line to the Lead); on any other backend (`default`, unset, `profile_routes`, or others), it acts as `subagents` with no `routes` backend warning. `subagents` sends no `option`, so Members use Hermes' normal subagent model or default route. `main` inherits the Lead's model when `delegation.model`, `delegation.provider`, and `delegation.base_url` are unset on the default backend. With `model_map` enabled, `main` picks the route running the Lead's model (`delegation.backends.model_map.default` first, else config order), using that route's reasoning effort. `routes` uses each Member's `option` chosen by the Lead in `swarm_admin` when `delegation.backend` is `model_map`. When the mode cannot name a configured route, dispatch omits `option` and the Wave starts on the marked default route (`delegation.backends.model_map.default`) when `model_map` is enabled, on the Lead's model when no default route is marked, or on the subagent model otherwise. `/health` reports `member_models_effective` alongside `config.member_models`, dispatch middleware trace reasons read `Member models 'auto (routes)': ...` or `Member models 'auto (subagents)': ...`, and the Desktop pane chip shows `Models: model routes (auto)` or `Models: subagent model (auto)`. Running or resumed Members keep their starting route, and the Lead sees only routes that existed when its session started. Start a new session after changing `delegation.backend`, because Hermes pins the delegation backend per session. Until then, Hermes refuses a route named by the setting and that Member does not start.
+- `member_presets_file` is empty by default: the Lead's presets are then looked for in `members.yaml` beside the Swarm Board database. Set a path (JSON or YAML) to keep them elsewhere. See [House Members (presets)](../README.md#house-members-presets); the file is read on each `start`, `enlist` and `presets` call, and every problem in it is a warning in the tool result.
 
 Any non-positive or non-integer numeric setting falls back to its built-in default, except that `prune` refuses an unusable `retention_days` value instead of substituting `30`.
 `hermes swarm-board doctor` prints `stall_minutes`, `language`, `member_models` (formatted as `auto (routes)`, `auto (subagents)`, or `auto (unknown)` when `auto`, and the configured value for explicit modes), `member_models_available` with its reason, `default route`, any `note`, and a `Swarm skill (/swarm)` line (`installed (<active skill folder>)`, `missing (run: hermes skills install bwotec/hermes-swarm/skills/swarm)`, `unavailable (requires Hermes runtime)`, or `unavailable (lookup failed)`), not `max_live_members` or `retention_days`.

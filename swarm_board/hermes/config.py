@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ..core import DEFAULT_MAX_LIVE_MEMBERS, DEFAULT_RETENTION_DAYS
 from ..core.member_models import DEFAULT_MODE, MODES
+from .presets import PRESETS_FILENAME
 
 PLUGIN_ID = "swarm-board"
 LANGUAGES = ("auto", "en", "pt-BR")
@@ -170,3 +173,12 @@ def read_settings(ctx: Any) -> SwarmSettings:
             member_models if isinstance(member_models, str) and member_models in MODES else DEFAULT_MODE
         ),
     )
+
+
+def read_presets_path(ctx: Any, default_dir: Path) -> Path:
+    """Where the Member presets file is looked for: the ``member_presets_file`` setting, else
+    ``members.yaml`` beside the Swarm Board database."""
+    configured = _non_empty_str(_setting(ctx, "member_presets_file", None))
+    if configured is not None:
+        return Path(os.path.expanduser(configured))
+    return default_dir / PRESETS_FILENAME

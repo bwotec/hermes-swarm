@@ -43,11 +43,13 @@ from .config import (
     PLUGIN_ID,
     SwarmSettings,
     _scope_key,
+    read_presets_path,
     read_resolved_language,
     read_routing_config,
     read_settings,
     resolve_lead_model,
 )
+from .presets import MemberPreset, load_presets, merge_preset
 
 TOOLSET = "swarm_board"
 
@@ -55,32 +57,60 @@ _MEMBER_ITEM: dict[str, Any] = {
     "type": "object",
     "properties": {
         "name": {"type": "string", "description": "Member handle, ^[a-z0-9][a-z0-9_-]{0,23}$"},
+        "preset": {
+            "type": "string",
+            "description": (
+                'A Member preset from swarm_admin(action="presets"): its role, option, '
+                "workspace_policy, owned_paths and brief fill the fields left unset here; the Member "
+                "takes the preset's name unless name is set"
+            ),
+        },
         "role": {"type": "string", "enum": ["worker", "verifier", "scout"]},
         "option": {"type": "string", "description": "Suggested delegate_task option route"},
         "workspace_policy": {"type": "string", "enum": ["inherit", "paths", "worktree"]},
         "owned_paths": {"type": "array", "items": {"type": "string"}},
         "brief": {"type": "string", "description": "Optional Board-safe public brief (max 4096 UTF-8 bytes)"},
     },
-    "required": ["name"],
 }
+_PRESET_REF: dict[str, Any] = {
+    "type": "string",
+    "maxLength": 24,
+    "description": "A Member preset name: the Member takes its name and definition",
+}
+
+_MEMBER_ITEMS: dict[str, Any] = {"anyOf": [_MEMBER_ITEM, _PRESET_REF]}
+
 
 SWARM_ADMIN_SCHEMA: dict[str, Any] = {
     "name": "swarm_admin",
     "description": (
         "Lead-only Swarm administration. start: create the Swarm, Plan and Wave 1 Members in one call "
         "and get brief envelopes to paste into delegate_task goals. enlist: add Members for a later Wave. "
+        "Members may be a preset name, or an object with a preset plus overrides (see presets). "
         "Optional public briefs are posted on the Board. "
         "plan: replace the structured Plan. status: roster, Run states, unread counts, stall. "
+        "presets: the reusable Member definitions this profile defines. "
         "kill: retire a Member for good. close: post [done] and close the Swarm."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["start", "enlist", "plan", "status", "kill", "close"]},
+            "action": {
+                "type": "string",
+                "enum": ["start", "enlist", "plan", "status", "presets", "kill", "close"],
+            },
             "title": {"type": "string", "description": "start: short Swarm title"},
             "goal": {"type": "string", "description": "start: overall goal"},
             "plan": {"type": "object", "description": "start/plan: structured Plan (no status fields)"},
-            "members": {"type": "array", "items": _MEMBER_ITEM, "description": "start/enlist: Wave Members"},
+            "members": {
+                "type": "array",
+                "items": _MEMBER_ITEMS,
+                "description": "start/enlist: Wave Members",
+            },
+            "preset": {
+                "type": "string",
+                "description": "presets: one preset's full definition, brief included",
+            },
             "member": {"type": "string", "description": "kill: Member handle"},
             "summary": {"type": "string", "description": "close: optional closing summary"},
         },
@@ -399,16 +429,28 @@ def _str_tuple(value: Any, key: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _member_specs(args: Mapping[str, Any]) -> tuple[MemberSpec, ...]:
+def _member_specs(
+    args: Mapping[str, Any],
+    presets: Mapping[str, MemberPreset] | None = None,
+    *,
+    source: str = "",
+    warnings: list[str] | None = None,
+) -> tuple[MemberSpec, ...]:
+    """The Wave's Member specs. A bare string, or an item with a ``preset``, takes that preset's
+    fields; the item's own fields win. An unknown preset is a warning, never a refusal."""
     raw = args.get("members")
     if raw is None:
         return ()
     if not isinstance(raw, list):
         raise _invalid("members must be a list of objects")
     specs: list[MemberSpec] = []
-    for item in raw:
-        if not isinstance(item, Mapping):
+    for raw_entry in raw:
+        entry: Mapping[str, Any] = (
+            {"preset": raw_entry, "name": raw_entry} if isinstance(raw_entry, str) else raw_entry
+        )
+        if not isinstance(entry, Mapping):
             raise _invalid("each member must be an object with at least a name")
+        item = _expand_preset(entry, presets or {}, source=source, warnings=warnings)
         name = _req_str(item, "name")
         brief = item.get("brief")
         if brief is not None and not isinstance(brief, str):
@@ -424,6 +466,33 @@ def _member_specs(args: Mapping[str, Any]) -> tuple[MemberSpec, ...]:
             )
         )
     return tuple(specs)
+
+
+def _expand_preset(
+    entry: Mapping[str, Any],
+    presets: Mapping[str, MemberPreset],
+    *,
+    source: str,
+    warnings: list[str] | None,
+) -> Mapping[str, Any]:
+    """One ``members`` item with its preset, if any, folded in."""
+    key = entry.get("preset")
+    if not isinstance(key, str) or not key.strip():
+        return entry
+    key = key.strip()
+    preset = presets.get(key)
+    if preset is not None:
+        return merge_preset(preset, entry)
+    if "name" not in entry:
+        raise _invalid(
+            f"each member must have a name or a defined preset; Member preset '{key}' is not defined "
+            f"in {source}"
+        )
+    if warnings is not None:
+        warnings.append(
+            f"Member preset '{key}' is not defined in {source}; @{entry['name']} is enlisted without it"
+        )
+    return {k: v for k, v in entry.items() if k != "preset"}
 
 
 # --- runtime --------------------------------------------------------------------------------
@@ -459,6 +528,13 @@ def _storage(ctx: Any) -> tuple[Path, JournalPolicy | None]:
 
         policy = hermes_journal_policy
     return Path(path), policy
+
+
+def _presets(ctx: Any) -> tuple[dict[str, MemberPreset], str, list[str]]:
+    """The profile's Member presets, their file path and the file's warnings (fail-open)."""
+    path = read_presets_path(ctx, _storage(ctx)[0].parent)
+    found = load_presets(path)
+    return found.presets, str(path), list(found.warnings)
 
 
 def _clock(ctx: Any) -> Callable[[], float]:
@@ -729,7 +805,8 @@ def _wave_notes(mode_route: MemberRoute) -> list[str]:
 
 def _admin_start(call: _AdminCall) -> dict[str, Any]:
     title = _req_str(call.args, "title")
-    members = _member_specs(call.args)
+    presets, source, preset_warnings = _presets(call.ctx)
+    members = _member_specs(call.args, presets, source=source, warnings=preset_warnings)
     _refuse_oversized_headers(members)
     existing = call.board.get_active_swarm_for_lead(call.caller.session_id)
     if existing is not None:
@@ -764,6 +841,7 @@ def _admin_start(call: _AdminCall) -> dict[str, Any]:
             for m in wave
             if m.brief_seq is None
         ),
+        *preset_warnings,
     ]
     directive_line = directive(swarm.id)
     if call.pending_directives is not None:
@@ -789,7 +867,8 @@ def _admin_start(call: _AdminCall) -> dict[str, Any]:
 
 def _admin_enlist(call: _AdminCall) -> dict[str, Any]:
     swarm = call.active_swarm()
-    members = _member_specs(call.args)
+    presets, source, preset_warnings = _presets(call.ctx)
+    members = _member_specs(call.args, presets, source=source, warnings=preset_warnings)
     if not members:
         raise _invalid("members must list at least one Member")
     _refuse_oversized_headers(members)
@@ -811,6 +890,7 @@ def _admin_enlist(call: _AdminCall) -> dict[str, Any]:
             for m in wave
             if m.brief_seq is None
         ),
+        *preset_warnings,
     ]
     return {
         "swarm_id": swarm.id,
@@ -838,6 +918,20 @@ def _admin_status(call: _AdminCall) -> dict[str, Any]:
     return {
         **status_view(call.board, swarm, call.settings, _now(call.ctx)),
         "config": asdict(call.settings),
+    }
+
+
+def _admin_presets(call: _AdminCall) -> dict[str, Any]:
+    """The profile's Member presets. Reads no database, so it answers before any Swarm exists."""
+    presets, source, warnings = _presets(call.ctx)
+    wanted = _opt_str(call.args, "preset")
+    if wanted is not None and wanted not in presets:
+        raise _Refusal("not_found", f"Member preset {wanted!r} is not defined in {source}")
+    names = [wanted] if wanted is not None else sorted(presets)
+    return {
+        "presets": [presets[name].view(full=wanted is not None) for name in names],
+        "source": source,
+        "warnings": warnings,
     }
 
 
@@ -929,6 +1023,7 @@ _ADMIN_ACTIONS: dict[str, Callable[[_AdminCall], dict[str, Any]]] = {
     "enlist": _admin_enlist,
     "plan": _admin_plan,
     "status": _admin_status,
+    "presets": _admin_presets,
     "kill": _admin_kill,
     "close": _admin_close,
 }

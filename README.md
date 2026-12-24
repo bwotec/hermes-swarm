@@ -118,7 +118,7 @@ A Stall you have seen can be quieted with the alert's **Acknowledge** button (no
 
 ## Settings
 
-Change the five plugin settings in Hermes Desktop under **Settings**, then **Plugins**, or run `hermes plugins config swarm-board` in a terminal. To print the current keys and values non-interactively, redirect input:
+Change the six plugin settings in Hermes Desktop under **Settings**, then **Plugins**, or run `hermes plugins config swarm-board` in a terminal. To print the current keys and values non-interactively, redirect input:
 
 ```bash
 hermes plugins config swarm-board < /dev/null
@@ -133,6 +133,7 @@ These settings apply to the active profile under `plugins.entries.swarm-board.se
 | `retention_days` | `30` | Age in days for previewing closed Swarms to prune. Range `1` to `36500`. Swarm never deletes Swarms automatically. | Next `hermes swarm-board prune` preview. |
 | `max_live_members` | `8` | Members per Swarm, excluding the Lead. Planned and stopped Members count until retired. Minimum `1`. | When starting a Swarm or adding Members. |
 | `member_models` | `auto` | Which model newly started Members use. | Next Wave. Running and resumed Members keep their original route. |
+| `member_presets_file` | *(empty)* | Path to a JSON or YAML file of reusable Member definitions. Empty: `members.yaml` beside the Swarm Board database, when that file exists. | Next `start`, `enlist` or `presets` call. |
 
 Invalid settings fall back to their defaults. The one exception is `retention_days`, where `prune` rejects an invalid value. The Stall window also sets the wait for unanswered questions. A silent Run becomes unconfirmed after three times that window.
 
@@ -141,6 +142,28 @@ Invalid settings fall back to their defaults. The one exception is `retention_da
 Leave `auto` on to use configured routes with `model_map` and the normal subagent model otherwise. Choose `subagents` for normal subagent settings, `main` to request the Lead's model, or `routes` to let the Lead choose a configured route for each Member.
 
 When a mode cannot pick a route, work still starts. With `model_map`, Hermes uses the default route or, when no default route is set, the Lead's model. Other backends use normal subagent settings. Check **Members** for the route used. Start a new session after you change `delegation.backend`.
+
+### House Members (presets)
+
+A **preset** is a Member definition you write once and enlist by name in any Swarm. Keep them in `$HERMES_HOME/plugin-data/swarm-board/members.yaml` (JSON works too), or point `member_presets_file` at another file. Each key is a Member name; each value holds the fields a `members` item accepts, plus a one-line `description`:
+
+```yaml
+talos:
+  description: Talos node changes with validate-before-apply.
+  role: worker
+  option: deep
+  workspace_policy: paths
+  owned_paths: ["infra/talos/"]
+  brief: "Change Talos configs only: talos_validate before apply, talos_health and talos_events after; never patch a node without the operator's approval in chat."
+verify-talos:
+  role: verifier
+  option: fast
+  brief: "Check the change against the node's health. Verdict by post number."
+```
+
+The Lead calls `swarm_admin(action="presets")` to list them, then enlists one by name: `members: ["talos", {"preset": "verify-talos", "name": "rev-1"}]`. The Member takes the preset's role, option, workspace_policy, owned_paths and brief; the fields set on the item win, and `name` defaults to the preset's name. The preset's brief is posted on the Board like any other brief, so keep it Board-safe.
+
+The file is read on each `start`, `enlist` and `presets` call and never written by the plugin. A missing file turns the feature off. An unreadable or invalid file, a preset with a wrong field, or a name that is not defined costs a warning in the result, never a refused Swarm. A preset cannot grant tools: Members are `delegate_task` children, so a preset narrows behavior through its brief and picks a model route through `option`, nothing more.
 
 Swarm reads Hermes settings without modifying them. Read [settings and routing details](docs/operations.md#settings) and [additional host settings](#additional-host-settings) for full coverage.
 
