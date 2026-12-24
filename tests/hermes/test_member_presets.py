@@ -12,11 +12,11 @@ from swarm_board.hermes.tools import SWARM_ADMIN_SCHEMA
 from tests.hermes.test_tools import WAVE_MIXED, AdminTestCase, _wave_warnings
 
 try:
-    import yaml  # type: ignore[import-not-found]
+    import yaml
 except ImportError:  # pragma: no cover - depends on the interpreter
-    yaml = None  # type: ignore[assignment]
+    yaml = None
 
-PRESETS_JSON = {
+PRESETS_JSON: dict[str, dict[str, Any]] = {
     "talos": {
         "description": "Talos node changes with validate-before-apply.",
         "role": "worker",

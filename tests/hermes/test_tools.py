@@ -167,7 +167,7 @@ class AdminTestCase(PluginTestCase):
             "swarm_admin", args, session_id=session_id, conversation_id=conversation_id
         )
 
-    def start(self, members: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    def start(self, members: list[Any], **extra: Any) -> dict[str, Any]:
         return self.admin({"action": "start", "title": "Ship #6", "members": members, **extra})
 
 
