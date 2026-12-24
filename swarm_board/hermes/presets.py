@@ -69,7 +69,7 @@ class PresetFile:
 
 
 def _parse_mapping(text: str) -> Any:
-    """JSON first; YAML when PyYAML is importable (it is, inside Hermes)."""
+    """JSON first, then YAML: PyYAML when the interpreter has it, else the small subset below."""
     stripped = text.lstrip("\ufeff")
     try:
         return json.loads(stripped)
@@ -77,12 +77,130 @@ def _parse_mapping(text: str) -> Any:
         pass
     try:
         import yaml  # noqa: PLC0415 - optional at runtime, lazy
-    except ImportError as exc:
-        raise ValueError("neither JSON nor readable YAML (PyYAML is not installed)") from exc
+    except ImportError:
+        return _parse_simple_yaml(stripped)
     try:
         return yaml.safe_load(stripped)
     except Exception as exc:  # yaml.YAMLError and whatever a constructor raises
         raise ValueError(str(exc)) from exc
+
+
+def _strip_comment(line: str) -> str:
+    """Drop a ``# comment`` that starts outside quotes; keep ``#`` inside a quoted scalar."""
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#" and (index == 0 or line[index - 1] in " \t"):
+            return line[:index]
+    return line
+
+
+def _scalar(text: str) -> Any:
+    """One plain, quoted or flow-sequence scalar; flow mappings need JSON."""
+    if text.startswith("["):
+        return _flow_list(text)
+    if text.startswith("{"):
+        raise ValueError("flow mappings are not supported in YAML; write the file as JSON instead")
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return json.loads(text) if text[0] == '"' else text[1:-1].replace("''", "'")
+    lowered = text.lower()
+    if lowered in ("null", "~"):
+        return None
+    if lowered in ("true", "false"):
+        return lowered == "true"
+    for convert in (int, float):
+        try:
+            return convert(text)
+        except ValueError:
+            continue
+    return text
+
+
+def _flow_list(text: str) -> list[Any]:
+    """A ``[a, b]`` sequence; commas inside quotes do not split."""
+    if not text.endswith("]"):
+        raise ValueError(f"unterminated flow sequence: {text!r}")
+    inner = text[1:-1].strip()
+    if not inner:
+        return []
+    parts: list[str] = []
+    current: list[str] = []
+    quote = ""
+    for char in inner:
+        if quote:
+            if char == quote:
+                quote = ""
+            current.append(char)
+        elif char in "\"'":
+            quote = char
+            current.append(char)
+        elif char == ",":
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current).strip())
+    return [_scalar(part) for part in parts]
+
+
+def _is_item(line: str) -> bool:
+    return line == "-" or line.startswith("- ")
+
+
+def _parse_block(lines: list[tuple[int, str]], index: int, indent: int) -> tuple[Any, int]:
+    """A block mapping or block sequence at ``indent``, as ``(value, next index)``."""
+    if _is_item(lines[index][1]):
+        items: list[Any] = []
+        while index < len(lines) and lines[index][0] == indent and _is_item(lines[index][1]):
+            rest = lines[index][1][1:].strip()
+            index += 1
+            if rest:
+                items.append(_scalar(rest))
+            elif index < len(lines) and lines[index][0] > indent:
+                value, index = _parse_block(lines, index, lines[index][0])
+                items.append(value)
+            else:
+                items.append(None)
+        return items, index
+    mapping: dict[str, Any] = {}
+    while index < len(lines) and lines[index][0] == indent:
+        line = lines[index][1]
+        if _is_item(line):
+            raise ValueError(f"unexpected sequence item at the mapping level: {line!r}")
+        key, separator, rest = line.partition(":")
+        if not separator:
+            raise ValueError(f"expected 'name: value', got {line!r}")
+        rest = rest.strip()
+        index += 1
+        if rest:
+            mapping[str(_scalar(key.strip()))] = _scalar(rest)
+        elif index < len(lines) and lines[index][0] > indent:
+            mapping[str(_scalar(key.strip()))], index = _parse_block(lines, index, lines[index][0])
+        else:
+            mapping[str(_scalar(key.strip()))] = None
+    return mapping, index
+
+
+def _parse_simple_yaml(text: str) -> Any:
+    """The YAML subset a presets file needs, with the standard library only: block mappings,
+    block and flow sequences, plain and quoted scalars, ``#`` comments. No anchors, tags,
+    multi-line scalars or flow mappings (write those files as JSON)."""
+    lines: list[tuple[int, str]] = []
+    for raw in text.splitlines():
+        stripped = _strip_comment(raw.replace("\t", " ")).rstrip()
+        if not stripped.strip():
+            continue
+        lines.append((len(stripped) - len(stripped.lstrip(" ")), stripped.strip()))
+    if not lines:
+        return {}
+    value, index = _parse_block(lines, 0, lines[0][0])
+    if index != len(lines):
+        raise ValueError(f"unexpected indentation or line: {lines[index][1]!r}")
+    return value
 
 
 def _preset(name: str, raw: Any) -> MemberPreset:

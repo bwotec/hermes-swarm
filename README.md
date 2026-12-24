@@ -163,7 +163,7 @@ verify-talos:
 
 The Lead calls `swarm_admin(action="presets")` to list them, then enlists one by name: `members: ["talos", {"preset": "verify-talos", "name": "rev-1"}]`. The Member takes the preset's role, option, workspace_policy, owned_paths and brief; the fields set on the item win, and `name` defaults to the preset's name. The preset's brief is posted on the Board like any other brief, so keep it Board-safe.
 
-The file is read on each `start`, `enlist` and `presets` call and never written by the plugin. A missing file turns the feature off. An unreadable or invalid file, a preset with a wrong field, or a name that is not defined costs a warning in the result, never a refused Swarm. A preset cannot grant tools: Members are `delegate_task` children, so a preset narrows behavior through its brief and picks a model route through `option`, nothing more.
+The file is read on each `start`, `enlist` and `presets` call and never written by the plugin. A missing file turns the feature off. An unreadable or invalid file, a preset with a wrong field, or a name that is not defined costs a warning in the result, never a refused Swarm. YAML is read with PyYAML when the interpreter has it and otherwise with a small built-in subset (block mappings, flow or block lists, plain and quoted scalars, `#` comments); anchors, tags, multi-line scalars and flow mappings need JSON. A preset cannot grant tools: Members are `delegate_task` children, so a preset narrows behavior through its brief and picks a model route through `option`, nothing more.
 
 Swarm reads Hermes settings without modifying them. Read [settings and routing details](docs/operations.md#settings) and [additional host settings](#additional-host-settings) for full coverage.
 

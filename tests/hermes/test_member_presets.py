@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from swarm_board.api.handlers import ApiContext, dispatch
+from swarm_board.hermes.presets import _parse_simple_yaml
 from swarm_board.hermes.tools import SWARM_ADMIN_SCHEMA
 from tests.hermes.test_tools import WAVE_MIXED, AdminTestCase, _wave_warnings
 
@@ -31,6 +32,22 @@ PRESETS_JSON: dict[str, dict[str, Any]] = {
         "brief": "Check the change against the node's health. Verdict by post number.",
     },
 }
+
+# The README example: the YAML subset every interpreter can read, quoted briefs with colons.
+PRESETS_YAML = """\
+# House Members
+talos:
+  description: Talos node changes with validate-before-apply.
+  role: worker
+  option: deep
+  workspace_policy: paths
+  owned_paths: ["infra/talos/"]
+  brief: "Change Talos configs only: talos_validate before apply, talos_health after."
+verify-talos:
+  role: verifier
+  option: fast
+  brief: "Check the change against the node's health. Verdict by post number."
+"""
 
 
 class PresetTestCase(AdminTestCase):
@@ -116,6 +133,82 @@ class TestPresetsAction(PresetTestCase):
         self.assertEqual(len(res["presets"]), 1, res)
         self.assertEqual(res["presets"][0]["owned_paths"], ["infra/talos/"])
         self.assertEqual(res["presets"][0]["description"], "Validate before apply.")
+
+    def test_yaml_file_is_accepted_without_pyyaml(self) -> None:
+        """The interpreter Hermes 1.1 ships has no PyYAML; the presets file still loads."""
+        self.write_presets(PRESETS_YAML)
+        res = self.admin({"action": "presets", "preset": "talos"})
+        self.assertEqual(res["warnings"], [], res)
+        self.assertEqual(res["presets"][0]["brief"], PRESETS_JSON["talos"]["brief"])
+        self.assertEqual(res["presets"][0]["owned_paths"], ["infra/talos/"])
+        self.assertEqual(res["presets"][0]["description"], PRESETS_JSON["talos"]["description"])
+
+
+class TestSimpleYamlSubset(unittest.TestCase):
+    """The standard-library parser behind presets files on interpreters without PyYAML."""
+
+    def parse(self, text: str) -> Any:
+        return _parse_simple_yaml(text)
+
+    def test_readme_example_parses_like_json(self) -> None:
+        self.assertEqual(self.parse(PRESETS_YAML), PRESETS_JSON)
+
+    def test_scalars_lists_and_comments(self) -> None:
+        text = (
+            "# House Members\n"
+            "a: 1\n"
+            "b: 1.5\n"
+            "c: true\n"
+            "d: null\n"
+            "e: ~\n"
+            "f: 'it''s quoted'\n"
+            'g: "hash # inside quotes"\n'
+            "h: plain # trailing comment\n"
+            "i: [one, 'two', \"three\"]\n"
+            "j: []\n"
+            "k:\n"
+            "  - first\n"
+            "  - second\n"
+            "l:\n"
+        )
+        self.assertEqual(
+            self.parse(text),
+            {
+                "a": 1,
+                "b": 1.5,
+                "c": True,
+                "d": None,
+                "e": None,
+                "f": "it's quoted",
+                "g": "hash # inside quotes",
+                "h": "plain",
+                "i": ["one", "two", "three"],
+                "j": [],
+                "k": ["first", "second"],
+                "l": None,
+            },
+        )
+
+    def test_nested_mapping_under_a_key(self) -> None:
+        text = "top:\n  inner:\n    leaf: value\n  other: 2\n"
+        self.assertEqual(self.parse(text), {"top": {"inner": {"leaf": "value"}, "other": 2}})
+
+    def test_unsupported_constructs_are_refused(self) -> None:
+        for label, text in (
+            ("flow mapping", "talos: {role: worker}\n"),
+            ("unterminated list", "talos:\n  owned_paths: [a, b\n"),
+            ("no colon", "talos worker\n"),
+            ("mixed level", "a: 1\n  b: 2\n"),
+        ):
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                self.parse(text)
+        # A top-level sequence parses; load_presets then refuses it as not a mapping.
+        self.assertEqual(self.parse("- just\n- items\n"), ["just", "items"])
+
+    def test_empty_and_comment_only_files_are_empty_mappings(self) -> None:
+        for text in ("", "\n\n", "# only a comment\n", "   \n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.parse(text), {})
 
 
 class TestPresetsFileProblems(PresetTestCase):
