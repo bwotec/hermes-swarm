@@ -2,7 +2,8 @@
 // Covers acceptedCloseOf, closedLeadLabel, Overview Outcome (variants, preview cleaning, raw hover,
 // off-window loading, foreign history, zero extra requests), independent #7/#2 jumps + Resume controls,
 // Closed/Encerrado vs Stopped/Parado across Overview/Members (incl. search)/Colony live/Replay,
-// Members Lead row (no Run tally in any state, Lead · Closed · #7, wrapping, worker preservation),
+// Members Lead row (no Run tally in any state, Lead · Closed with #2 · #7 on its stamp line, wrapping,
+// worker preservation),
 // Team muted unread history, Board Outcome sibling label, and Replay captions + Swarm switch.
 // Never pass a DOM node, document, or window to any assert.* call.
 import assert from 'node:assert/strict'
@@ -26,6 +27,7 @@ import {
   setup,
   textOf,
   type,
+  readMarkKey,
 } from './harness.mjs'
 
 const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
@@ -78,7 +80,7 @@ function findLeafWithExactText(root, want) {
   return [...root.querySelectorAll('div, span')].find((el) => el.children.length === 0 && textOf(el) === want) ?? null
 }
 
-function assertBoardLanded(pane, seq, expectedAuthor, label) {
+function assertBoardLanded(pane, seq, expectedAuthor, label, authorText = `@${expectedAuthor}`) {
   const tabSelected = pane.querySelector('[data-tab="board"]')?.getAttribute('aria-selected') ?? null
   const article = pane.querySelector(`[data-board-feed] article[data-seq="${seq}"]`)
   const active = document.activeElement
@@ -100,7 +102,7 @@ function assertBoardLanded(pane, seq, expectedAuthor, label) {
       activeTag: 'ARTICLE',
       activeSeq: String(seq),
       inFeed: true,
-      author: `@${expectedAuthor}`,
+      author: authorText,
     },
     `${label}: expected Board focused on #${seq} by @${expectedAuthor}`,
   )
@@ -324,7 +326,7 @@ for (const [language, copy] of [
       attribution: 'Swarm closed by the system',
       openPost7: 'Open post #7 on the Board',
       openPost2: 'Open post #2 on the Board',
-      closed: 'Closed',
+      closed: 'Coordinator · Closed',
       leadRuleTip: 'Rule: The Swarm is no longer active · Run: running',
     },
   ],
@@ -335,7 +337,7 @@ for (const [language, copy] of [
       attribution: 'Swarm encerrado pelo sistema',
       openPost7: 'Abrir o post #7 no Board',
       openPost2: 'Abrir o post #2 no Board',
-      closed: 'Encerrado',
+      closed: 'Coordenador · Encerrado',
       leadRuleTip: 'Regra: O Swarm não está mais ativo · Execução: em execução',
     },
   ],
@@ -406,9 +408,10 @@ for (const [language, copy] of [
     assert.equal(textOf(leadSeqBtn), '#2')
     assert.equal(leadSeqBtn.getAttribute('aria-label'), copy.openPost2)
 
-    // Board body still holds the verbatim raw close text
+    // Board body still holds the whole raw close text, with the path drawn as code
     await click(req(pane, '[data-tab="board"]'))
-    assert.equal(textOf(req(pane, '[data-seq="7"] [data-post-body]')), rawClose)
+    assert.equal(textOf(req(pane, '[data-seq="7"] [data-post-body]')), rawClose.replaceAll('`', ''))
+    assert.equal(textOf(req(pane, '[data-seq="7"] [data-post-body] code')), 'src/billing/retry.ts')
   })
 }
 
@@ -604,7 +607,7 @@ test('Overview and Members jumps reach close #7 (author system) and Lead #2 (aut
     leadLastPostPreview: 'Please verify @worker-1 output carefully.',
   })
   const { env, pane } = await openSwarm(fx, { layout: { clientHeight: 300, postHeight: 100 } })
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
 
   // 1) Overview Outcome #7 -> Board article #7 by @system, 0 /messages requests
   env.clearCalls()
@@ -617,7 +620,7 @@ test('Overview and Members jumps reach close #7 (author system) and Lead #2 (aut
   await click(req(pane, '[data-tab="overview"]'))
   env.clearCalls()
   await click(req(pane, '[data-team-lead] [data-preview-seq="2"]'))
-  assertBoardLanded(pane, 2, 'coordinator', 'Overview Lead #2')
+  assertBoardLanded(pane, 2, 'coordinator', 'Overview Lead #2', 'Coordinator @coordinator')
   assert.equal(absent(pane, '[data-seq="2"] [data-post-outcome]'), true, 'Lead #2 carries no Outcome badge')
   assert.equal(messagesCalls(env).length, 0, 'Overview Lead #2 makes 0 /messages requests')
 
@@ -625,7 +628,7 @@ test('Overview and Members jumps reach close #7 (author system) and Lead #2 (aut
   const resumeBtn = req(pane, '[data-board-resume]')
   assert.equal(textOf(resumeBtn), 'Resume')
   await env.advance(READ_MARK_DELAY_MS + 100)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, 'readMark stays held during backward jump')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, 'readMark stays held during backward jump')
   await click(resumeBtn)
   assert.equal(absent(pane, '[data-board-resume-bar]'), true, 'Resume releases hold cleanly')
 
@@ -640,7 +643,7 @@ test('Overview and Members jumps reach close #7 (author system) and Lead #2 (aut
   await click(req(pane, '[data-tab="members"]'))
   env.clearCalls()
   await click(req(memberRow(pane, 'coordinator'), '[data-member-control="last-post"]'))
-  assertBoardLanded(pane, 2, 'coordinator', 'Members last-post #2')
+  assertBoardLanded(pane, 2, 'coordinator', 'Members last-post #2', 'Coordinator @coordinator')
   assert.equal(messagesCalls(env).length, 0, 'Members last-post #2 makes 0 /messages requests')
 })
 
@@ -653,11 +656,11 @@ for (const [language, words] of [
       closed: 'Closed',
       stopped: 'Stopped',
       leadClosed: 'Lead · Closed',
+      lead: 'Coordinator',
       leadStopped: 'Lead · Stopped',
       leadWorking: 'Lead · Working',
       leadAttn: 'Lead · Needs attention',
       working: 'Working',
-      attn: 'Needs attention',
       colonyNeedsYou: 'needs you',
       replayResting: 'Resting',
       replayWorking: 'Working',
@@ -669,11 +672,11 @@ for (const [language, words] of [
       closed: 'Encerrado',
       stopped: 'Parado',
       leadClosed: 'Lead · Encerrado',
+      lead: 'Coordenador',
       leadStopped: 'Lead · Parado',
       leadWorking: 'Lead · Trabalhando',
       leadAttn: 'Lead · Precisa de atenção',
       working: 'Trabalhando',
-      attn: 'Precisa de atenção',
       colonyNeedsYou: 'precisa de você',
       replayResting: 'Descansando',
       replayWorking: 'Trabalhando',
@@ -694,7 +697,7 @@ for (const [language, words] of [
 
       // Overview Lead state
       const ovLeadStatus = req(pane, '[data-team-lead] [data-status]')
-      assert.equal(textOf(ovLeadStatus), words.closed, `${language}: Overview closed Lead reads ${words.closed}`)
+      assert.equal(textOf(ovLeadStatus), `${words.lead} · ${words.closed}`, `${language}: Overview closed Lead reads ${words.closed}`)
       assert.equal(ovLeadStatus.getAttribute('data-status'), 'idle', `${language}: Overview data-status stays idle`)
 
       // Members Lead state + search
@@ -713,8 +716,8 @@ for (const [language, words] of [
       // Colony live hover
       await click(req(pane, '[data-tab="graph"]'))
       const queenLive = req(pane, '[data-colony-ant="coordinator"]')
-      assert.equal(queenLive.getAttribute('title'), `@coordinator · ${words.closed}`, `${language}: Colony live title`)
-      assert.equal(queenLive.getAttribute('aria-label'), `@coordinator · ${words.closed}`, `${language}: Colony live aria-label`)
+      assert.equal(queenLive.getAttribute('title'), `${words.lead} · @coordinator · ${words.closed}`, `${language}: Colony live title`)
+      assert.equal(queenLive.getAttribute('aria-label'), `${words.lead} · @coordinator · ${words.closed}`, `${language}: Colony live aria-label`)
       assert.equal(req(queenLive, '[data-ant]').getAttribute('data-ant-pose'), 'still', `${language}: Colony closed pose stays still`)
 
       // Replay closed final frame keeps Replay precedence (never Closed/Encerrado)
@@ -724,7 +727,8 @@ for (const [language, words] of [
       const replayTip = queenReplay.getAttribute('title') ?? ''
       assert.equal(replayTip.includes(words.closed), false, `${language}: Replay closed frame keeps Replay precedence (got ${replayTip})`)
       assert.equal(
-        replayTip === `@coordinator · ${words.replayResting}` || replayTip === `@coordinator · ${words.replayWorking}`,
+        replayTip === `${words.lead} · @coordinator · ${words.replayResting}` ||
+          replayTip === `${words.lead} · @coordinator · ${words.replayWorking}`,
         true,
         `${language}: Replay frame uses Replay state word (got ${replayTip})`,
       )
@@ -736,7 +740,7 @@ for (const [language, words] of [
       const fx = closedFixture({ state: 'abandoned', closeText: '[done] Swarm abandoned: stopped early' })
       const { pane } = await openSwarm(fx, { language })
 
-      assert.equal(textOf(req(pane, '[data-team-lead] [data-status]')), words.stopped)
+      assert.equal(textOf(req(pane, '[data-team-lead] [data-status]')), `${words.lead} · ${words.stopped}`)
       await click(req(pane, '[data-tab="members"]'))
       assert.equal(textOf(req(memberRow(pane, 'coordinator'), '[data-status]')), words.leadStopped)
       const search = req(pane, '[data-members-search] input')
@@ -746,15 +750,15 @@ for (const [language, words] of [
 
       await click(req(pane, '[data-tab="graph"]'))
       const queenAb = req(pane, '[data-colony-ant="coordinator"]')
-      assert.equal(queenAb.getAttribute('title'), `@coordinator · ${words.stopped}`)
-      assert.equal(queenAb.getAttribute('aria-label'), `@coordinator · ${words.stopped}`)
+      assert.equal(queenAb.getAttribute('title'), `${words.lead} · @coordinator · ${words.stopped}`)
+      assert.equal(queenAb.getAttribute('aria-label'), `${words.lead} · @coordinator · ${words.stopped}`)
       await cleanup()
     }
 
-    // C. Defensive non-idle Leads on a closed Swarm (working / needs_attention) stay unchanged
-    for (const [status, ovWord, memWord, colonyWord] of [
-      ['working', words.working, words.leadWorking, words.working],
-      ['needs_attention', words.attn, words.leadAttn, words.colonyNeedsYou],
+    // C. Defensive non-idle Leads on a closed Swarm (working / needs_attention): the Overview card says only the role
+    for (const [status, memWord, colonyWord] of [
+      ['working', words.leadWorking, words.working],
+      ['needs_attention', words.leadAttn, words.colonyNeedsYou],
     ]) {
       const fx = closedFixture({ state: 'closed' })
       fx.members[0] = member('coordinator', {
@@ -764,12 +768,12 @@ for (const [language, words] of [
         rule: status === 'working' ? 'run_active' : 'ended_with_unread',
       })
       const { pane } = await openSwarm(fx, { language })
-      assert.equal(textOf(req(pane, '[data-team-lead] [data-status]')), ovWord, `${language}: closed ${status} Overview Lead`)
+      assert.equal(textOf(req(pane, '[data-team-lead] [data-status]')), words.lead, `${language}: closed ${status} Overview Lead`)
       await click(req(pane, '[data-tab="members"]'))
       assert.equal(textOf(req(memberRow(pane, 'coordinator'), '[data-status]')), memWord, `${language}: closed ${status} Members Lead`)
       await click(req(pane, '[data-tab="graph"]'))
       const queen = req(pane, '[data-colony-ant="coordinator"]')
-      assert.equal(queen.getAttribute('title'), `@coordinator · ${colonyWord}`, `${language}: closed ${status} Colony Lead`)
+      assert.equal(queen.getAttribute('title'), `${words.lead} · @coordinator · ${colonyWord}`, `${language}: closed ${status} Colony Lead`)
       await cleanup()
     }
   })
@@ -781,7 +785,7 @@ for (const [language, copy] of [
   [
     'en',
     {
-      leadClosedSeq7: 'Lead · Closed · #7',
+      leadClosed: 'Lead · Closed',
       closedWord: 'Closed',
       closeAria7: 'Swarm closed by the system, post #7',
       lastPostAria2: 'Last post #2',
@@ -795,7 +799,7 @@ for (const [language, copy] of [
   [
     'pt-BR',
     {
-      leadClosedSeq7: 'Lead · Encerrado · #7',
+      leadClosed: 'Lead · Encerrado',
       closedWord: 'Encerrado',
       closeAria7: 'Swarm encerrado pelo sistema, post #7',
       lastPostAria2: 'Último post #2',
@@ -807,7 +811,7 @@ for (const [language, copy] of [
     },
   ],
 ]) {
-  test(`Members Lead row omits Run tally in active, closed, and abandoned Swarms, shows Lead · Closed · #7 with distinct #2 on closed, and preserves worker rows (${language})`, async () => {
+  test(`Members Lead row omits Run tally in active, closed, and abandoned Swarms, shows Lead · Closed with distinct #2 and #7 on its stamp line on closed, and preserves worker rows (${language})`, async () => {
     for (const state of ['active', 'closed', 'abandoned']) {
       const fx = closedFixture({ state })
       // Add a 0-run planned worker to confirm workers still show 0 Runs while Lead never shows a Run tally
@@ -857,7 +861,9 @@ for (const [language, copy] of [
       assert.equal(lastBtn.getAttribute('aria-label'), copy.lastPostAria2)
 
       if (state === 'closed') {
-        assert.equal(headText.includes(copy.leadClosedSeq7), true, `${language}: Lead header contains "${copy.leadClosedSeq7}" (got "${headText}")`)
+        assert.equal(headText.includes(copy.leadClosed), true, `${language}: Lead header contains "${copy.leadClosed}" (got "${headText}")`)
+        assert.equal(headText.includes('#'), false, `${language}: no post link in the Lead header (got "${headText}")`)
+        assert.equal(textOf(leadStamp), '#2 · #7', `${language}: last post then close post on the Lead stamp line`)
         const closedMatches = headText.match(new RegExp(copy.closedWord, 'g')) ?? []
         assert.equal(closedMatches.length, 1, `${language}: no duplicate ${copy.closedWord} in Lead header (${headText})`)
 
@@ -892,13 +898,15 @@ for (const [language, copy] of [
       await cleanup()
     }
 
-    // Closed Lead with NO authored last post still renders Lead · Closed · #7 with zero dangling separators and zero Run tally
+    // Closed Lead with NO authored last post still renders Lead · Closed and #7 on its stamp line with zero dangling separators and zero Run tally
     const noLeadPost = closedFixture({ state: 'closed', leadLastPostSeq: null, leadLastPostPreview: null })
     const { env, pane } = await openMembers({ language, swarm: noLeadPost })
     openedEnvs.push(env)
     const leadEl = memberRow(pane, 'coordinator')
     const headText = textOf(req(leadEl, '[data-member-head]'))
-    assert.equal(headText.includes(copy.leadClosedSeq7), true)
+    assert.equal(headText.includes(copy.leadClosed), true)
+    assert.equal(headText.includes('#'), false)
+    assert.equal(textOf(req(leadEl, '[data-member-stamp]')), '#7')
     assert.equal(/^[·]|[·]$|·\s*·/.test(headText), false)
     assert.equal(absent(leadEl, '[data-member-control="last-post"]'), true)
     assert.equal(/\b\d+\s+Runs?\b/i.test(textOf(leadEl)), false)
@@ -931,7 +939,7 @@ for (const [language, copy] of [
     },
   ],
 ]) {
-  test(`Overview Team unread labels use muted QUIET_INK history wording on closed Swarms (0/1/many), keep accent ink on active and abandoned, and mark nothing read (${language})`, async () => {
+  test(`Overview Team unread labels use muted QUIET_INK history wording on closed Swarms (0/1/many), live wording on active and abandoned with accent ink for the Lead only, and mark nothing read (${language})`, async () => {
     // 1) Closed Swarm: Lead=1, worker-1=0, worker-2=3 (+ extra worker-3=1)
     {
       const fx = closedFixture({ state: 'closed', leadUnread: 1, worker1Unread: 0, worker2Unread: 3 })
@@ -963,7 +971,7 @@ for (const [language, copy] of [
       assert.equal((wManyTile.getAttribute('aria-label') ?? '').includes(copy.closedThree), true)
 
       // Marks nothing read and makes zero write calls
-      assert.equal(env.ctx.storage.get('readMark.sw1', null), null, `${language}: closed unread history marks nothing read`)
+      assert.equal(env.ctx.storage.get(readMarkKey(), null), null, `${language}: closed unread history marks nothing read`)
       assert.equal(writeCalls(env).length, 0)
       await cleanup()
     }
@@ -981,7 +989,7 @@ for (const [language, copy] of [
       await cleanup()
     }
 
-    // 3) Active and Abandoned Swarms keep live wording + accent ink
+    // 3) Active and Abandoned Swarms keep live wording; a worker's count is quiet unless it must act
     for (const state of ['active', 'abandoned']) {
       const fx = closedFixture({ state, leadUnread: 1, worker1Unread: 0, worker2Unread: 3 })
       const { pane } = await openSwarm(fx, { language })
@@ -992,7 +1000,7 @@ for (const [language, copy] of [
 
       const wManyUnread = findLeafWithExactText(req(pane, '[data-team-tile="worker-2"]'), copy.liveThree)
       assert.equal(wManyUnread !== null, true, `${language} ${state}: worker keeps live "${copy.liveThree}"`)
-      assert.equal(wManyUnread.style.color, ACCENT_INK, `${language} ${state}: worker unread keeps accent ink`)
+      assert.equal(wManyUnread.style.color, QUIET_INK, `${language} ${state}: worker unread is quiet`)
 
       await cleanup()
     }
@@ -1007,7 +1015,7 @@ for (const [language, copy] of [
     {
       kindSystem: 'system',
       outcome: 'Outcome',
-      post7Aria: 'Post #7 by @system',
+      post7Aria: 'Post #7 by @system, no one addressed, Jan 15, 2027, 5:00:07 AM',
     },
   ],
   [
@@ -1015,7 +1023,7 @@ for (const [language, copy] of [
     {
       kindSystem: 'sistema',
       outcome: 'Resultado',
-      post7Aria: 'Post #7 de @system',
+      post7Aria: 'Post #7 de @system, sem destinatário, 15 de jan. de 2027, 05:00:07',
     },
   ],
 ]) {
@@ -1084,6 +1092,7 @@ for (const [language, copy] of [
     {
       closedBySystem: 'Swarm closed by the system',
       systemEvent: 'System event',
+      leadAuthor: 'Coordinator @coordinator',
     },
   ],
   [
@@ -1091,6 +1100,7 @@ for (const [language, copy] of [
     {
       closedBySystem: 'Swarm encerrado pelo sistema',
       systemEvent: 'Evento do sistema',
+      leadAuthor: 'Coordenador @coordinator',
     },
   ],
 ]) {
@@ -1185,7 +1195,7 @@ for (const [language, copy] of [
       await type(req(pane, '[data-replay-slider]'), '2')
       const cap2 = req(pane, '[data-replay-caption]')
       assert.equal(cap2.getAttribute('data-seq'), '2')
-      assert.equal(textOf(cap2.firstElementChild.firstElementChild), '@coordinator', `${language} ${view}: human step keeps @coordinator`)
+      assert.equal(textOf(req(cap2, '[data-post-author]')), copy.leadAuthor, `${language} ${view}: human step keeps @coordinator`)
     }
 
     // Caption #7 button still jumps cleanly to Board #7
@@ -1252,9 +1262,9 @@ test('control: active and abandoned Swarms preserve baseline Overview, Members w
 
   // Overview baseline
   assert.equal(absent(pane, '[data-overview-section="outcome"]'), true)
-  assert.equal(textOf(req(pane, '[data-team-lead] [data-status]')), 'Working')
+  assert.equal(textOf(req(pane, '[data-team-lead] [data-status]')), 'Coordinator')
   assert.equal(findLeafWithExactText(req(pane, '[data-team-lead]'), '1 unread mention')?.style.color ?? null, ACCENT_INK)
-  assert.equal(findLeafWithExactText(req(pane, '[data-team-tile="worker-2"]'), '2 unread mentions')?.style.color ?? null, ACCENT_INK)
+  assert.equal(findLeafWithExactText(req(pane, '[data-team-tile="worker-2"]'), '2 unread mentions')?.style.color ?? null, QUIET_INK)
 
   // Members worker baseline
   await click(req(pane, '[data-tab="members"]'))
@@ -1270,7 +1280,7 @@ test('control: active and abandoned Swarms preserve baseline Overview, Members w
   await click(req(pane, '[data-tab="graph"]'))
   await click(req(pane, '[data-replay-control="start"]'))
   await type(req(pane, '[data-replay-slider]'), '2')
-  assert.equal(textOf(req(pane, '[data-replay-caption]').firstElementChild.firstElementChild), '@coordinator')
+  assert.equal(textOf(req(req(pane, '[data-replay-caption]'), '[data-post-author]')), 'Coordinator @coordinator')
   assert.equal(absent(pane, '[data-colony-ant="system"]'), true)
 
   // Clean unload clears all live ctx timers and listeners by target

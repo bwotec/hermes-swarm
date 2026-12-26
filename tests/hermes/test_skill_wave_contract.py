@@ -15,7 +15,7 @@ COORDINATOR_SKILL = REPO_ROOT / "skills" / "coordinator" / "SKILL.md"
 PLAN_SHAPE_DOC = REPO_ROOT / "docs" / "plan-shape.md"
 
 START_SECTION = "Start: one call, then one dispatch"
-OWNED_SECTIONS = ("Pick the right tool first", "Size the Waves", START_SECTION, "Talking to the operator")
+OWNED_SECTIONS = ("Pick the right tool first", "Size the Waves", "Write the contract", START_SECTION)
 
 
 def _h2_sections(path: Path) -> dict[str, str]:
@@ -64,10 +64,10 @@ class TestCoordinatorWaveContract(unittest.TestCase):
     def test_size_orders_wave_and_capacity(self) -> None:
         body = _h2_sections(COORDINATOR_SKILL)["Size the Waves"]
         self._has(body, "count the deliverables that can start independently", "critical path", "first")
-        self._has(body, "at most `max_live_members` members per swarm (default 8)")
+        self._has(body, "at most `max_live_members` members per swarm (default 20)")
         self._has(body, "runnable smoke target", "owns")
         self._has(body, "scout", "split", "tell", "change nothing", "concurrency", "nesting depth")
-        self._has(body, "direct children")
+        self._has(body, "unless `next_step` names another member to do it")
 
     def test_size_verification_by_risk_not_headcount(self) -> None:
         body = _h2_sections(COORDINATOR_SKILL)["Size the Waves"]
@@ -77,9 +77,27 @@ class TestCoordinatorWaveContract(unittest.TestCase):
 
     def test_start_step1_plan_upkeep_and_refusal(self) -> None:
         step1 = _numbered_steps(_h2_sections(COORDINATOR_SKILL)[START_SECTION])[1]
-        self._has(step1, "`option` is the `delegate_task` route you want for it", "live progress", "refuses")
-        self._has(step1, "the plan holds the goal, per-member task labels and work threads")
+        self._has(step1, "`option` sets the job", "live progress", "refuses")
+        self._has(step1, "`goal`", '"threads"', '"tasks"', '"title"', '"owner"')
         self._has(step1, "docs/plan-shape.md")
+        self.assertIn(
+            "   - Start with a meaningful **Plan**, threads by outcome, not by Member or stage. Keep "
+            "one verified list in one thread, one task per slice. Keep job or window labels short: "
+            "`plan` gives the word counts.",
+            step1.splitlines(),
+        )
+        self.assertIn(
+            "   - Set each task's `owner` to one exact Member name (no `@`) or a list if all must "
+            "deliver. The plugin derives states and refuses live progress fields in the **Plan** "
+            "(`docs/plan-shape.md`).",
+            step1.splitlines(),
+        )
+        self.assertIn(
+            "   - In a threaded Plan each worker must own a task or `start` refuses the Wave. Verifiers "
+            "and scouts need no thread. Revise only for goal, stage, roster or ownership changes. Keep "
+            "acceptance in posts and checks.",
+            step1.splitlines(),
+        )
         doc = _h2_sections(PLAN_SHAPE_DOC)
         heads = list(doc)
         i, j = heads.index("Optional structured shape"), heads.index("Ownership and derived state")
@@ -92,59 +110,89 @@ class TestCoordinatorWaveContract(unittest.TestCase):
 
     def test_start_step2_and_step5_preserve_base_conditions(self) -> None:
         steps = _numbered_steps(_h2_sections(COORDINATOR_SKILL)[START_SECTION])
-        self._has(
+        self.assertIn(
+            "   - **Kickoff.** State the goal. Put the `directive` line unchanged on its own "
+            "line in exactly two replies: your first reply after `start`, before dispatching "
+            "or waiting on Members, and the closing summary after `close`.\n"
+            "   - Never put it in progress replies, even in the same turn\u2019s status line after "
+            "dispatch. With the pane enabled, Hermes Desktop shows the link `Open the Swarm "
+            "UI`.",
             steps[2],
-            "put the `directive` line, unchanged and on a line of its own, in exactly two replies: "
-            "your first reply after `start`, before dispatching or waiting on members, "
-            "and the closing summary after `close`. never put it in progress replies. "
-            "with this plugin's desktop pane enabled, hermes desktop shows it as a link, "
-            "`open the swarm ui`, that opens the swarm board.",
+        )
+        self.assertIn(
+            "5. Ask each Member to load `swarm-board:worker` first via `skill_view`, or "
+            "`swarm-board:verifier` for verifiers. For a sub-coordinator, add only “Follow your "
+            "Board brief.” Subagents do not inherit your skills. The header covers the essentials "
+            "if loading fails.",
+            steps[5].splitlines(),
         )
         self._has(steps[5], "subagents do not inherit your skills")
 
     def test_start_step4_six_contract_items(self) -> None:
-        body = _numbered_steps(_h2_sections(COORDINATOR_SKILL)[START_SECTION])[4]
+        body = _h2_sections(COORDINATOR_SKILL)["Write the contract"]
         labels = ["Outcome", "Scope", "Inputs", "Artifact", "Next owner", "Stop condition"]
         self.assertEqual(_bold_bullets(body), labels)
         self._has(body, "members cannot read the plan with their tools", "owned", "forbidden")
         self._has(body, "earliest safe start", "check")
 
     def test_start_step4_board_post_before_dispatch(self) -> None:
-        body = _numbered_steps(_h2_sections(COORDINATOR_SKILL)[START_SECTION])[4]
-        self._has(body, "swarm_post", "board-safe", "secrets", "private instructions", "call `delegate_task`")
-        lower = body.lower()
-        bullets = [m.end() for m in re.finditer(r"(?m)^\s*-\s+", lower)]
-        self.assertTrue(bullets)
-        post_pos = lower.index("swarm_post")
-        self.assertIn("\n\n", lower[bullets[-1] : post_pos])
-        self.assertLess(post_pos, lower.index("call `delegate_task`"))
+        sections = _h2_sections(COORDINATOR_SKILL)
+        self._has(sections["Write the contract"], "board-safe", "secrets", "private instructions")
+        self._has(
+            _numbered_steps(sections[START_SECTION])[4], "every member needs a `brief`", "before dispatch"
+        )
+        self._has(sections["Keep Waves apart"], "call `delegate_task`")
+        self.assertLess(list(sections).index(START_SECTION), list(sections).index("Keep Waves apart"))
 
     def test_start_step4_marker_and_honest_routes(self) -> None:
-        body = _numbered_steps(_h2_sections(COORDINATOR_SKILL)[START_SECTION])[4]
-        marker = (
-            "the `[swarm:<id> member:<name>]` marker must stay in the `goal`: "
-            "it binds the subagent to its member slot when it starts."
+        sections = _h2_sections(COORDINATOR_SKILL)
+        body = sections["Keep Waves apart"]
+        self.assertIn(
+            "- Call `delegate_task` once per Wave, one task per Member except those `next_step` "
+            "assigns to others. Begin each `goal` with that Member's unchanged `header`, then its"
+            " task.",
+            body.splitlines(),
         )
-        self._has(body, marker, "each task's `option` exactly as the member's envelope", "explicit routing")
-        self._has(body, "never claim which model ran")
+        self._has(sections[START_SECTION], "explicit operator routing")
+        self._has(
+            body,
+            "in `delegate_task`, copy the envelope's `option`",
+            "if `null`, omit it; with `member_models: routes` you may instead use a configured route "
+            "that fits the job. never claim which model ran",
+        )
         self.assertNotIn("ignore `option_hint`", _plain(body))
 
     def test_start_step4_enlist_before_naming(self) -> None:
-        body = _numbered_steps(_h2_sections(COORDINATOR_SKILL)[START_SECTION])[4]
-        self._has(body, "every member a brief or post names", "on the roster first")
-        self._has(body, "same `start` or `enlist` call", "not stored", "does not restore it")
+        body = _h2_sections(COORDINATOR_SKILL)["Write the contract"]
+        self.assertRegex(
+            _plain(body),
+            r"\n- put every member a brief or post names on the roster first",
+            "Put every named Member on the roster before naming it in a brief or post",
+        )
+        self._has(body, "same `start` or `enlist` call")
+        self.assertIn("An unknown name refuses the whole call; put text like `@x` in backticks.", body)
 
     def test_start_step4_enlisting_is_not_dispatching(self) -> None:
         sections = _h2_sections(COORDINATOR_SKILL)
-        body = _numbered_steps(sections[START_SECTION])[4]
-        self._has(body, "enlisting is not dispatching", "later wave", "its own later `delegate_task` call")
-        self._has(sections["Size the Waves"], "every other member counts until you kill it")
-        self._has(sections["Keep Waves apart"], "dispatch verifiers in a new call")
+        body = sections["Write the contract"]
+        self.assertIn(
+            "enlist a producer and its checkers in one call. enlisting is not dispatching: send "
+            "each later wave in its own `delegate_task` call even if `next_step` says to send "
+            "all.",
+            _plain(body),
+            "Enlist a later Wave's Member early but dispatch it in its own later call",
+        )
+        self._has(sections["Size the Waves"], "count stopped members until killed")
+        self._has(sections["Keep Waves apart"], "dispatch verifiers you lead in a new call")
 
     def test_later_waves_cite_earlier_posts(self) -> None:
-        section = _h2_sections(COORDINATOR_SKILL)[START_SECTION]
-        later = next(p for p in section.split("\n\n") if p.startswith("Later Waves:"))
-        self._has(later, "not known at the start", "earlier posts", "`#seq`", "no earlier post mentions it")
+        later = _h2_sections(COORDINATOR_SKILL.parent / "references/later-waves.md")["Enlist"]
+        self.assertIn(
+            "for a member not known at the start, cite in its brief the earlier posts it needs as `#seq`: "
+            "no earlier post mentions it.",
+            _plain(later),
+            "Cite earlier posts by `#seq` in the brief of a Member not known at the start",
+        )
 
     def test_plan_advice_forbids_status_keys(self) -> None:
         sections, decoder, validated = _h2_sections(COORDINATOR_SKILL), json.JSONDecoder(), 0
@@ -164,13 +212,33 @@ class TestCoordinatorWaveContract(unittest.TestCase):
 
     def test_operator_section(self) -> None:
         sections = _h2_sections(COORDINATOR_SKILL)
-        heads = list(sections)
-        idx = heads.index(START_SECTION)
-        self.assertEqual(heads[idx : idx + 3], [START_SECTION, "Talking to the operator", "Keep Waves apart"])
-        body = sections["Talking to the operator"]
-        self.assertEqual(_bold_bullets(body), ["Kickoff", "Status on request", "Decisions", "Final message"])
-        self._has(body, "directive", "verified", "blocked", "next", "once", "options", "recommendation")
-        self._has(body, "independent", "authorized", "continues", "delivered", "checked", "risks", "owed")
+        self.assertEqual(
+            list(sections),
+            [
+                "When invoked",
+                "Pick the right tool first",
+                "Rules",
+                "Size the Waves",
+                "Before you start",
+                "Write the contract",
+                START_SECTION,
+                "Keep Waves apart",
+                "While the Swarm runs",
+                "Check deliveries",
+                "Resume, retire, close",
+            ],
+        )
+        body = sections["While the Swarm runs"]
+        self.assertIn("- **Status on request.** Verified, blocked, next.", body.splitlines())
+        self.assertIn(
+            "- Answer checkpoint ambiguities now. Ask once for real scope, permission or "
+            "correctness blockers. Show proof, impact on existing work, options and a "
+            "recommendation. Report verified parts and gaps separately. Leave unresolved "
+            "choices open unless the operator stops.",
+            body.splitlines(),
+        )
+        self._has(body, "once", "options", "recommendation", "independent authorized work")
+        self._has(sections["Resume, retire, close"], "final message", "delivered", "checks", "risks", "owed")
         self.assertNotIn("pause", _plain(body))
 
     def test_directive_line_goes_in_first_reply_after_start_and_closing_summary(self) -> None:
@@ -179,28 +247,15 @@ class TestCoordinatorWaveContract(unittest.TestCase):
         self._has(
             step2,
             "first reply after `start`",
-            "unchanged and on a line of its own",
+            "unchanged on its own line",
             "before dispatching or waiting on members",
             "exactly two replies",
             "closing summary after `close`",
             "never put it in progress replies",
             "`open the swarm ui`",
         )
-        operator_lines = sections["Talking to the operator"].splitlines()
-        kickoff = next((line for line in operator_lines if "**Kickoff.**" in line), "")
-        final_msg = next((line for line in operator_lines if "**Final message.**" in line), "")
-        self.assertTrue(kickoff, "Missing Kickoff bullet in Talking to the operator")
-        self.assertTrue(final_msg, "Missing Final message bullet in Talking to the operator")
-        self._has(
-            kickoff,
-            "first reply after `start`",
-            "before dispatching or waiting on members",
-            "`directive`",
-            "unchanged",
-            "line of its own",
-            "never put it in progress replies",
-        )
-        self._has(final_msg, "`directive`", "again", "line of its own", "closing summary after `close`")
+        self._has(step2, "kickoff", "state the goal", "even in the same turn")
+        self._has(sections["Resume, retire, close"], "final message. repeat the `directive` as at kickoff")
 
 
 if __name__ == "__main__":

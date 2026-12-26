@@ -12,7 +12,7 @@ from swarm_board.core import SwarmBoard
 from swarm_board.core.projection import read_snapshot
 from swarm_board.core.redact import plan_audit_summary
 from swarm_board.hermes.config import read_settings
-from swarm_board.hermes.tools import status_view
+from swarm_board.hermes.status import status_view
 from tests.hermes.fake_ctx import subagent_start_payload
 from tests.hermes.test_commands import LEAD, CommandCase
 
@@ -43,7 +43,8 @@ class StatusGoalCase(CommandCase):
             **subagent_start_payload(
                 parent_session_id=LEAD,
                 child_subagent_id="sa-0-impl",
-                child_session_id="child-impl",
+                child_session_id="",
+                child_goal=f"[swarm:{swarm_id} member:{member}]",
             ),
         )
         checked = self.ctx.call_as_child(
@@ -65,11 +66,12 @@ class StatusGoalCase(CommandCase):
         return result
 
     def read_three_goals(self) -> tuple[str | None, str | None, str]:
-        admin_status = self.ctx.call_as_lead("swarm_admin", {"action": "status"}, session_id=LEAD)
+        full = {"action": "status", "detail": "full"}
+        admin_status = self.ctx.call_as_lead("swarm_admin", full, session_id=LEAD)
         self.assertTrue(admin_status["ok"], admin_status)
         read_status = self.ctx.call_as_child(
             "swarm_read",
-            {"status": True},
+            full,
             session_id="child-impl",
             conversation_id=LEAD,
             task_id="sa-0-impl",
@@ -231,7 +233,7 @@ class TestStatusGoal(StatusGoalCase):
         for bad_plan in malformed_plans:
             with self.subTest(bad_plan=repr(bad_plan)):
                 corrupted = replace(snapshot, swarm=replace(snapshot.swarm, plan=cast(Any, bad_plan)))
-                with mock.patch("swarm_board.hermes.tools.read_snapshot", return_value=corrupted):
+                with mock.patch("swarm_board.hermes.status.read_snapshot", return_value=corrupted):
                     view = status_view(board, swarm, settings, now=int(self.ctx.clock.now))
                 self.assertEqual(view["swarm"]["goal"], "Add /swarm-board")
 
@@ -242,7 +244,8 @@ class TestStatusGoal(StatusGoalCase):
             conn.commit()
         finally:
             conn.close()
-        admin_status = self.ctx.call_as_lead("swarm_admin", {"action": "status"}, session_id=LEAD)
+        full = {"action": "status", "detail": "full"}
+        admin_status = self.ctx.call_as_lead("swarm_admin", full, session_id=LEAD)
         self.assertTrue(admin_status["ok"], admin_status)
         self.assertEqual(admin_status["swarm"]["goal"], "Add /swarm-board")
 

@@ -28,6 +28,12 @@ const liveState = (pane) => textOf(pane.querySelector('[data-live-state]'))
 const tabs = (pane) => [...pane.querySelectorAll('[role="tab"]')]
 const selectedTab = (pane) => pane.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('data-tab') ?? null
 
+/** One poll of the fast cadence, 1.5 s after the last one. */
+async function failingPoll(env) {
+  await env.advance(1500)
+  await env.tick()
+}
+
 /** Every later backend answer fails until `restore()`, as a backend that went away. */
 function breakBackend(env) {
   const handle = env.backend.handle
@@ -47,7 +53,7 @@ test('the header is a breadcrumb: a quiet button back to the list, then the titl
   assert.equal(back.getAttribute('type'), 'button')
   const title = header(pane).querySelector('[data-swarm-title]')
   assert.deepEqual([title.style.whiteSpace, title.style.overflow, title.style.textOverflow], ['nowrap', 'hidden', 'ellipsis'])
-  assert.equal(title.getAttribute('title'), 'Ship the accessible checkout review with keyboard focus everywhere')
+  assert.equal(title.getAttribute('title'), 'Ship the accessible checkout review with keyboard focus everywhere · sw1')
   await click(back)
   assert.equal(pane.querySelector('[data-swarm-row="sw1"]') !== null, true, 'back on the list')
 })
@@ -168,10 +174,10 @@ test('on an empty list, connection errors (before first read, 403 refusal, and 3
       if (isListPath(reqPath)) throw Object.assign(new Error('503'), { status: 503, body: { detail: { code: 'db_unavailable' } } })
       return orig(reqPath, opts)
     }
-    await env.tick()
-    await env.tick()
+    await failingPoll(env)
+    await failingPoll(env)
     assert.equal(absent(header(pane), '[data-live-state]'), true, 'two transient failures stay quiet before threshold')
-    await env.tick()
+    await failingPoll(env)
     assert.equal(absent(header(pane), '[data-live-state]'), false, 'three transient failures show Reconnecting in header')
     assert.equal(header(pane).querySelector('[data-live-state]').getAttribute('data-live-state'), 'reconnecting')
     assert.match(liveState(pane), /^Reconnecting · last update \S/)
@@ -188,14 +194,14 @@ test('on an empty list, connection errors (before first read, 403 refusal, and 3
   }
 })
 
-test('Live turns to Reconnecting after three failed polls in a row and back on the next success', async () => {
+test('Live turns to Reconnecting after three failed polls at the fast cadence and back on the next success', async () => {
   const { env, pane } = await shipPane()
   assert.equal(liveState(pane), 'Live')
   const restore = breakBackend(env)
-  await env.tick()
-  await env.tick()
+  await failingPoll(env)
+  await failingPoll(env)
   assert.equal(liveState(pane), 'Live', 'two failures are not yet a lost connection')
-  await env.tick()
+  await failingPoll(env)
   assert.match(liveState(pane), /^Reconnecting · last update \S/)
   assert.equal(pane.querySelector('[data-live-state]').getAttribute('data-live-state'), 'reconnecting')
   restore()
@@ -232,12 +238,12 @@ function breakDetail(env) {
 test('the detail poll failing three ticks in a row reads Reconnecting even while the list answers', async () => {
   const { env, pane } = await shipPane()
   const restore = breakDetail(env)
-  await env.tick()
-  await env.tick()
+  await failingPoll(env)
+  await failingPoll(env)
   assert.equal(liveState(pane), 'Live', 'two failures are not yet a lost connection')
-  await env.tick()
+  await failingPoll(env)
   assert.match(liveState(pane), /^Reconnecting · last update \S/)
-  assert.match(textOf(pane.querySelector('[role="alert"]')), /busy or unavailable/)
+  assert.match(textOf(pane.querySelector('[data-stale-notice]')), /busy or unavailable/)
   restore()
   await env.tick()
   assert.equal(liveState(pane), 'Live', 'back on the first tick where every poll succeeded')
@@ -279,27 +285,31 @@ test('a Swarm that is no longer active shows its state word instead, in both lan
   assert.equal(liveState(pane), 'Ao vivo')
 })
 
-test('the live dot pulses through the Web Animations API, never under reduced motion, and stops on unmount', async () => {
+test('the live dot flashes on a new post through the Web Animations API, never under reduced motion, and stops on unmount', async () => {
   const proto = window.HTMLElement.prototype
   const calls = []
-  proto.animate = function animate(frames, options) {
-    const record = { iterations: options.iterations, cancelled: false }
-    calls.push(record)
+  proto.animate = function animate() {
+    const record = { cancelled: false }
+    if (this.closest('[data-live-state]')) calls.push(record)
     return { cancel: () => (record.cancelled = true) }
   }
   const saved = window.matchMedia
   try {
-    let { pane } = await shipPane()
-    assert.ok(calls.length >= 1, 'the dot pulses')
-    assert.equal(calls.at(-1).iterations, Infinity)
+    let { env, pane } = await shipPane()
+    assert.equal(calls.length, 0, 'calm while nothing arrives')
+    env.backend.addPost('sw1', { text: 'new' })
+    await env.tick()
+    assert.equal(calls.length, 1, 'the dot flashes')
     await unmount(pane)
     assert.ok(calls.every((call) => call.cancelled), 'cancelled with the pane')
     await cleanup()
     calls.length = 0
     window.matchMedia = (query) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query })
-    ;({ pane } = await shipPane())
+    ;({ env, pane } = await shipPane())
+    env.backend.addPost('sw1', { text: 'new' })
+    await env.tick()
     assert.equal(liveState(pane), 'Live')
-    assert.equal(calls.length, 0, 'no pulse under reduced motion')
+    assert.equal(calls.length, 0, 'no flash under reduced motion')
   } finally {
     delete proto.animate
     window.matchMedia = saved
@@ -323,7 +333,7 @@ test('the tabs are underlined text: the selected one bold with a 2px underline, 
 test('Board and Members carry their counts in a quieter ink: the head seq and the workers without the Lead', async () => {
   const { pane } = await shipPane()
   const counted = tabs(pane).map((tab) => `${textOf(tab.querySelector('[data-tab-label]'))}|${textOf(tab.querySelector('[data-tab-count]'))}`)
-  assert.deepEqual(counted, ['Overview|', 'Board|3', 'Members|3', 'Graph|', 'Raw|'])
+  assert.deepEqual(counted, ['Overview|', 'Board|3', 'Decisions|', 'Members|3', 'Graph|', 'Raw|'])
   const count = tabs(pane)[1].querySelector('[data-tab-count]')
   assert.equal(textOf(tabs(pane)[1]), 'Board 3')
   // Quieter by size, and by ink beside the selected label. The redesign's 60% inks (tab count, breadcrumb)
@@ -366,14 +376,14 @@ test('Left, Right, Home and End move focus and selection between tabs, wrapping 
   }
   assert.deepEqual(steps, [
     'ArrowRight board board true',
-    'ArrowRight members members true',
+    'ArrowRight decisions decisions true',
     'End history history true',
     'ArrowRight overview overview true',
     'ArrowLeft history history true',
     'Home overview overview true',
     'ArrowLeft history history true',
   ])
-  assert.deepEqual(tabs(pane).map((tab) => tab.tabIndex), [-1, -1, -1, -1, 0], 'only the selected tab is in the Tab order')
+  assert.deepEqual(tabs(pane).map((tab) => tab.tabIndex), [-1, -1, -1, -1, -1, 0], 'only the selected tab is in the Tab order')
 })
 
 test('Tab, Enter and Escape are never prevented in the tab strip', async () => {
@@ -447,19 +457,19 @@ test('a detail error after a successful load preserves Board and Members tab cou
 
       restore = breakDetail(env)
       await env.tick()
-      assert.match(textOf(pane.querySelector('[role="alert"]')), alertRe, `${language}: detail 503 shows alert`)
+      assert.match(textOf(pane.querySelector('[data-stale-notice]')), alertRe, `${language}: detail 503 shows the stale notice`)
       assert.equal(pane.querySelector('[role="tabpanel"]')?.getAttribute('aria-busy'), null, `${language}: settled error is not busy`)
       assertCounts('first 503 tick')
 
       await env.tick()
       await env.tick()
-      assert.match(textOf(pane.querySelector('[role="alert"]')), alertRe, `${language}: alert persists on repeated 503 ticks`)
+      assert.match(textOf(pane.querySelector('[data-stale-notice]')), alertRe, `${language}: the notice persists on repeated 503 ticks`)
       assertCounts('repeated 503 ticks')
 
       restore()
       restore = null
       await env.tick()
-      assert.equal(absent(pane, '[role="alert"]'), true, `${language}: alert clears on recovery`)
+      assert.equal(absent(pane, '[data-stale-notice]'), true, `${language}: the notice clears on recovery`)
       assertCounts('recovered')
 
       // Parity when the Swarm vanishes (404, no summary): counts disappear as on base.
@@ -482,14 +492,14 @@ test('control: if a Swarm very first detail GET fails before detail ever loads, 
   const cases = [
     {
       language: 'en',
-      bareTabs: ['Overview', 'Board', 'Members', 'Graph', 'Raw'],
+      bareTabs: ['Overview', 'Board', 'Decisions', 'Members', 'Graph', 'Raw'],
       boardText: 'Board 3',
       membersText: 'Members 3',
       alertRe: /busy or unavailable/,
     },
     {
       language: 'pt-BR',
-      bareTabs: ['Visão geral', 'Board', 'Membros', 'Grafo', 'JSON'],
+      bareTabs: ['Visão geral', 'Board', 'Decisões', 'Membros', 'Grafo', 'Raw'],
       boardText: 'Board 3',
       membersText: 'Membros 3',
       alertRe: /ocupado ou indisponível/,
@@ -578,9 +588,7 @@ test('on a healthy empty list, the header keeps one persistent empty role="statu
           if (isListPath(reqPath)) throw Object.assign(new Error('503'), { status: 503, body: { detail: { code: 'db_unavailable' } } })
           return orig(reqPath, opts)
         }
-        await env.tick()
-        await env.tick()
-        await env.tick()
+        for (let i = 0; i < 3; i += 1) await failingPoll(env)
         const statusReconnecting = hdr.querySelector('[role="status"]')
         assert.equal(statusReconnecting === statusBefore, true, `${language}: Reconnecting reuses exact same role="status" node`)
         assert.equal(statusReconnecting.getAttribute('data-live-state'), 'reconnecting', `${language}: data-live-state is reconnecting`)

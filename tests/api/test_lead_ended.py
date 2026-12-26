@@ -130,6 +130,14 @@ class TestLeadEnded(_LeadEndedCase):
         self.assertEqual((summary["stalled"], summary["reason"]), (True, "run_unconfirmed"))
         self.assertEqual(self.lead_ended(swarm_id), (False, False))
 
+    def test_an_open_run_of_a_retired_member_keeps_no_swarm_loud(self) -> None:
+        self.sessions.rows["lead-1"] = dict(REAPED_ROW)
+        swarm_id = self.seed_swarm()
+        self.start(swarm_id, "impl-1")
+        self.board().kill_member(swarm_id, "impl-1")
+        self.clock.advance(STALL_SECONDS)
+        self.assertEqual(self.lead_ended(swarm_id), (True, True))
+
     def test_a_swarm_that_is_not_stalled_never_asks_the_reader(self) -> None:
         self.sessions.rows["lead-1"] = dict(REAPED_ROW)
         swarm_id = self.seed_swarm()
@@ -194,6 +202,7 @@ class _FakeSessionRecord:
     def __init__(self, row: Mapping[str, Any]) -> None:
         self.ended_at = row["ended_at"]
         self.end_reason = row["end_reason"]
+        self.git_repo_root = row.get("git_repo_root")
 
 
 class _ShimReaderCase(_ShimCase):
@@ -224,6 +233,10 @@ class _ShimReaderCase(_ShimCase):
             def get(self, session_id: str) -> _FakeSessionRecord | None:
                 row = self.rows.get(session_id)
                 return None if row is None else _FakeSessionRecord(row)
+
+            def get_title(self, session_id: str) -> str | None:
+                title: str | None = self.rows.get(session_id, {}).get("title")
+                return title
 
         class _Reader:
             def __init__(self, target: Path) -> None:

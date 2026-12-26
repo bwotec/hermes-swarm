@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { React, absent, act, button, click, hasButton, member, mount, scrollFeed, type, unmount } from './harness.mjs'
+import { React, absent, act, button, click, hasButton, member, mount, readMarkKey, scrollFeed, type, unmount } from './harness.mjs'
 import {
   READ_MARK_DELAY_MS,
   assertLanded,
@@ -24,8 +24,7 @@ afterEach(teardown)
 
 const STALL = { stalled: true, reason: 'no_activity', idle_seconds: 900, threshold_seconds: 600, last_activity_at: 1 }
 const ROSTER = [member('coordinator', { role: 'coordinator' }), member('impl-1', { last_post_seq: 12 })]
-const maxTop = (pane) => { const f = req(pane, '[data-board-feed]'); return Math.max(0, f.scrollHeight - f.clientHeight) }
-const markOf = (env) => env.ctx.storage.get('readMark.sw1', null)
+const markOf = (env) => env.ctx.storage.get(readMarkKey(), null)
 const onlyGet = (env) => env.calls.every((c) => !c.opts?.method || c.opts.method === 'GET')
 
 async function openShortStalled(special = null) {
@@ -33,7 +32,7 @@ async function openShortStalled(special = null) {
     { members: ROSTER, posts: makePosts(12, special), stall: STALL },
     { layout: { clientHeight: 300, postHeight: 100, fast: true } },
   )
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
   return { env, pane }
 }
 
@@ -57,7 +56,7 @@ test('R1: jump to folding 35-line newest post keeps mark 1 across Stall pill, Me
           { members: ROSTER, posts: makePosts(12, (s) => (s === 12 ? { author: 'impl-1', text: longText } : null)), stall: STALL },
           { layout: { clientHeight: 320, lineHeight: 20, bodyHeight: (_, { seq }) => (seq === 12 ? 700 : 42), fast: true } },
         )
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
         const orig = HTMLElement.prototype.scrollIntoView
         let delayed = false
         HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
@@ -92,7 +91,7 @@ test('R2: one-step reader scroll to bottom after arrival releases hold, hides La
 
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
   await env.tick()
-  await readerScrollFeed(pane, maxTop(pane))
+  await readerScrollFeed(pane, 0)
   await env.advance(READ_MARK_DELAY_MS)
   assert.equal(markOf(env), 13, 'one-step reader scroll advances mark to 13')
   assert.equal(absent(pane, '[data-jump-latest]'), true, 'Latest pill hides once reader scrolled to bottom')
@@ -100,57 +99,53 @@ test('R2: one-step reader scroll to bottom after arrival releases hold, hides La
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 14' })
   await env.tick()
   const feed = req(pane, '[data-board-feed]')
-  assert.equal(feed.scrollTop, maxTop(pane), 'next arrival #14 is followed at bottom')
+  assert.equal(feed.scrollTop, 0, 'next arrival #14 is followed at bottom')
   assert.equal(absent(pane, '[data-jump-latest]'), true, 'Latest stays hidden while following')
   await env.advance(READ_MARK_DELAY_MS)
   assert.equal(markOf(env), 14, 'followed arrival #14 advances mark after dwell')
 })
 
-test('control (no input): clamp scroll at bottom after arrival keeps mark 1', async () => {
+test('a scroll to the newest post after an arrival releases the hold with no wheel, touch or pointer', async () => {
   const { env, pane } = await openShortStalled()
   await click(req(pane, '[data-stall-pill]'))
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
   await env.tick()
 
-  await scrollFeed(pane, maxTop(pane))
+  await scrollFeed(pane, 0)
   await env.advance(2 * READ_MARK_DELAY_MS)
-  assert.equal(markOf(env), 1, 'clamp scroll without reader input leaves mark at 1')
-  assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides at bottom while held')
-  assert.equal(absent(pane, '[data-board-resume]'), false, 'docked Resume stays visible at bottom while held')
+  assert.equal(markOf(env), 13, 'the reader reached the newest post, so the mark moves')
+  assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides at the newest post')
+  assert.equal(absent(pane, '[data-board-resume]'), true, 'docked Resume hides at the newest post')
 })
 
-test('control (input kinds): wheel, touchmove, and pointerdown release hold; End key keeps hold until Latest', async () => {
+test('control (input kinds): wheel, touchmove, and pointerdown and the Home key release hold', async () => {
   for (const kind of ['wheel', 'touchmove', 'pointerdown']) {
     const { env, pane } = await openShortStalled()
     await click(req(pane, '[data-stall-pill]'))
     env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
     await env.tick()
-    await readerScrollFeed(pane, maxTop(pane), kind)
+    await readerScrollFeed(pane, 0, kind)
     await env.advance(READ_MARK_DELAY_MS)
     assert.equal(markOf(env), 13, `${kind}: releases hold and advances mark`)
     assert.equal(absent(pane, '[data-jump-latest]'), true, `${kind}: hides Latest`)
     await teardown()
   }
 
-  // Option 2 keyboard case: End keydown + at-bottom scroll does not release hold; Latest releases it.
+  // The keyboard case: Home scrolls the feed to the newest post.
   const { env, pane } = await openShortStalled()
   await click(req(pane, '[data-stall-pill]'))
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
   await env.tick()
   const feed = req(pane, '[data-board-feed]')
-  await act(async () => { feed.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true })) })
-  await scrollFeed(pane, maxTop(pane))
-  await env.advance(2 * READ_MARK_DELAY_MS)
-  assert.equal(markOf(env), 1, 'End key alone leaves mark at 1')
-  assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides at bottom for keyboard reader')
-  assert.equal(absent(pane, '[data-board-resume]'), false, 'docked Resume stays visible at bottom for keyboard reader')
-
-  await click(req(pane, '[data-board-resume]'))
+  await act(async () => { feed.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
+  await scrollFeed(pane, 0)
   await env.advance(READ_MARK_DELAY_MS)
-  assert.equal(markOf(env), 13, 'Latest advances mark to 13 after dwell')
+  assert.equal(markOf(env), 13, 'the Home key advances mark to 13 after dwell')
+  assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides for a keyboard reader')
+  assert.equal(absent(pane, '[data-board-resume]'), true, 'docked Resume hides for a keyboard reader')
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 14' })
   await env.tick()
-  assert.equal(feed.scrollTop, maxTop(pane), 'next arrival #14 is followed after Latest')
+  assert.equal(feed.scrollTop, 0, 'next arrival #14 is followed')
 })
 
 test('a new jump after reader input starts a fresh hold so a bottom clamp leaves mark 1', async () => {
@@ -163,7 +158,7 @@ test('a new jump after reader input starts a fresh hold so a bottom clamp leaves
   await scrollFeed(pane, 100)
 
   await click(req(pane, '[data-seq="2"] [data-seq-ref="12"]'))
-  await scrollFeed(pane, maxTop(pane))
+  await scrollFeed(pane, 0)
   await env.advance(2 * READ_MARK_DELAY_MS)
   assert.equal(markOf(env), 1, 'second jump cleared prior reader input ref; bottom clamp keeps mark 1')
   assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides at bottom under fresh hold')
@@ -176,9 +171,9 @@ const JUMP_LAYOUT = { clientHeight: 300, postHeight: 100, fast: true }
 const JUMP_POSTS = makePosts(230, (s) => (s === 230 ? { author: 'coordinator', text: 'see #3' } : null))
 const down = () => httpErr(503, 'db_unavailable', 'down')
 
-/** Board at the bottom with mark 1; #230 cites #3, whose one page is held until the case settles it. */
+/** Board at the bottom with mark 30, so its new posts are all loaded; #230 cites #3, whose one page is held until the case settles it. */
 async function citeWithHeldPage(pane, env) {
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 30)
   const ctrl = holdMessages(env)
   await click(req(pane, '[data-seq="230"] [data-seq-ref="3"]'))
   ctrl.hold = false
@@ -231,7 +226,7 @@ test('closing the pane through onClose ends a pending, failed or landed jump: re
         await env.tick()
 
         const reopened = await reopenFromChip(env)
-        await scrollFeed(reopened, maxTop(reopened))
+        await scrollFeed(reopened, 0)
         await env.advance(3 * READ_MARK_DELAY_MS)
         assert.deepEqual(
           { mark: markOf(env), notice: jumpNotice(reopened).text },

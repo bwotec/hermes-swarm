@@ -21,7 +21,7 @@ LEAD = "lead-409"
 
 
 class TestRefusedEntries(unittest.TestCase):
-    def test_each_refused_entry_form_names_the_member_and_the_entry(self) -> None:
+    def test_each_refused_entry_form_names_the_member_and_the_place_of_the_entry(self) -> None:
         cases = {
             "": "empty",
             "   ": "empty",
@@ -36,10 +36,12 @@ class TestRefusedEntries(unittest.TestCase):
         for entry, reason in cases.items():
             with self.subTest(entry=entry):
                 with self.assertRaises(ValidationError) as raised:
-                    validate_write_set("impl-1", (entry,))
+                    validate_write_set("impl-1", ("src/a", entry))
                 message = str(raised.exception)
                 self.assertIn("impl-1", message)
-                self.assertIn(repr(entry), message)
+                self.assertIn("owned_paths[1]", message)
+                if entry != "..":  # the reason names that segment itself
+                    self.assertNotIn(repr(entry), message)
                 self.assertIn(reason, message)
 
     def test_paths_member_with_empty_write_set_is_refused(self) -> None:

@@ -41,7 +41,7 @@ class TestClose(CliCase):
         return res.out
 
     def _lead_start(self, lead: str, title: str, members: list[dict[str, str]] | None = None) -> str:
-        payload = {"action": "start", "title": title, "members": members or [{"name": "w1"}]}
+        payload = {"action": "start", "title": title, "members": members or [{"name": "ww1"}]}
         res = self.ctx.call_as_lead("swarm_admin", payload, session_id=lead, conversation_id=lead)
         self.assertTrue(res["ok"], res)
         return str(res["swarm_id"])

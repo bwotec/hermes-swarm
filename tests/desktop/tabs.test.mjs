@@ -24,12 +24,13 @@ const stripLayout = (pane) => {
   return `${strip.display} ${strip.flexWrap} ${strip.overflowX}`
 }
 
-test('the registry holds the five tabs in order, the Board scrolling by itself', () => {
+test('the registry holds the six tabs in order, the Board and the Decisions scrolling by themselves', () => {
   assert.deepEqual(
     TABS.map(({ id, label, scrolls, shown }) => `${id} ${label} scrolls=${scrolls} shown=${shown}`),
     [
       'overview tab.overview scrolls=false shown=true',
       'board tab.board scrolls=true shown=true',
+      'decisions tab.decisions scrolls=true shown=true',
       'members tab.members scrolls=false shown=true',
       'graph tab.graph scrolls=false shown=true',
       'history tab.history scrolls=false shown=true',
@@ -48,12 +49,12 @@ test('the tab strip shows only the shown entries, on one line', async () => {
   MESSAGES['pt-BR']['tab.hiddenProbe'] = 'Oculto'
   try {
     let { pane } = await shipPane()
-    assert.deepEqual(tabLabels(pane), ['Overview', 'Board', 'Members', 'Graph', 'Raw'])
+    assert.deepEqual(tabLabels(pane), ['Overview', 'Board', 'Decisions', 'Members', 'Graph', 'Raw'])
     assert.equal(tabLabels(pane).includes('Hidden'), false)
     assert.equal(stripLayout(pane), 'flex nowrap auto')
     await cleanup()
     ;({ pane } = await shipPane('pt-BR'))
-    assert.deepEqual(tabLabels(pane), ['Visão geral', 'Board', 'Membros', 'Grafo', 'JSON'])
+    assert.deepEqual(tabLabels(pane), ['Visão geral', 'Board', 'Decisões', 'Membros', 'Grafo', 'Raw'])
     assert.equal(tabLabels(pane).includes('Grafo'), true)
     assert.equal(tabLabels(pane).includes('Oculto'), false)
   } finally {
@@ -69,19 +70,19 @@ test('a throwaway tab needs one registry entry and one catalog key', async () =>
     return React.createElement('p', { 'data-probe': '' }, `probe of ${detail.id}`)
   }
   const entry = { id: 'probe', label: 'tab.probe', view: Probe, scrolls: false, shown: true }
-  TABS.splice(3, 0, entry)
+  TABS.splice(4, 0, entry)
   MESSAGES.en['tab.probe'] = 'Probe'
   MESSAGES['pt-BR']['tab.probe'] = 'Sonda'
   try {
     let { pane } = await shipPane()
-    assert.deepEqual(tabLabels(pane), ['Overview', 'Board', 'Members', 'Probe', 'Graph', 'Raw'])
-    assert.equal(stripLayout(pane), 'flex nowrap auto', 'six tabs keep the one-line strip')
+    assert.deepEqual(tabLabels(pane), ['Overview', 'Board', 'Decisions', 'Members', 'Probe', 'Graph', 'Raw'])
+    assert.equal(stripLayout(pane), 'flex nowrap auto', 'seven tabs keep the one-line strip')
     const strip = pane.querySelector('[role="tablist"]')
     strip.children[0].focus()
     await act(async () => {
       strip.children[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
     })
-    assert.equal(strip.children[5].getAttribute('aria-selected'), 'true', 'the arrow keys reach the sixth tab')
+    assert.equal(strip.children[6].getAttribute('aria-selected'), 'true', 'the arrow keys reach the seventh tab')
     await click(button(pane, 'Probe'))
     assert.equal(textOf(pane.querySelector('[data-probe]')), 'probe of sw1')
     assert.equal(pane.querySelector('[data-probe]').parentElement.style.overflowY, 'auto', 'the tab body scrolls it')

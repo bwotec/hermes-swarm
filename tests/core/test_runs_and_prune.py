@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
-from swarm_board.core.board import SwarmBoard
+from swarm_board.core.board import MemberDispatch, SwarmBoard
 from swarm_board.core.models import (
     COORDINATOR_NAME,
     AuthorizationError,
@@ -54,7 +54,9 @@ class TestMemberRunsAndCheckin(unittest.TestCase):
         )
         # Check-in admits only subagents the Lead started (recorded by the subagent_start hook).
         for task in ("sa-1", "sa-2", "sa-hijack", "sa-live"):
-            self.board.record_lead_child(parent_session_id="lead-1", subagent_id=task)
+            self.board.record_lead_child(
+                parent_session_id="lead-1", subagent_id=task, marker=(self.swarm.id, "impl-1")
+            )
 
     def tearDown(self) -> None:
         self._tmpdir.cleanup()
@@ -267,6 +269,7 @@ class TestMemberRunsAndCheckin(unittest.TestCase):
             )
 
         # Same task cannot also claim a second slot in the same swarm
+        self.board.record_member_dispatches(self.swarm.id, (MemberDispatch("verifier", "sa-1"),))
         with self.assertRaises(ConflictError):
             self.board.checkin_member(
                 self.swarm.id,

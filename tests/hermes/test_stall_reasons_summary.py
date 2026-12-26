@@ -52,11 +52,12 @@ class TestStallReasonsSummary(HookTestCase):
         seq = int(self.post("@coordinator which target branch?", "sa-0-impl", "child-impl")["seq"])
         self.stop()
         self.ctx.clock.advance(10 * 60)
-        before = self.dump()
         first = self.pre_llm_context()
+        after_first = self.dump()
+        self.assertEqual(sum("lead_turn" in line for line in after_first), 1, "one Lead turn recorded")
         second = self.pre_llm_context()
         self.assertEqual(second, first)
-        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.dump(), after_first)
         self.assertEqual(self.lead_cursor(), 0)
         self.assert_why(first, f"- Why: unanswered_question #{seq}; next: answer it on the Board.")
 
@@ -84,7 +85,7 @@ class TestStallReasonsSummary(HookTestCase):
         )
         self.assertIn(
             f"- Stopped with unread mentions; resume with @impl-1 #{seq}: "
-            'delegate_task(action="continue", subagent_id="sa-0-impl")',
+            'delegate_task(action="continue", subagent_id="sa-0-impl", message="<next instruction>")',
             lines,
         )
 
@@ -100,7 +101,7 @@ class TestStallReasonsSummary(HookTestCase):
         )
         self.assertIn(
             f"- Stopped with unread mentions; resume with @impl-1 #{seq}: "
-            'delegate_task(action="continue", subagent_id="sa-0-impl")',
+            'delegate_task(action="continue", subagent_id="sa-0-impl", message="<next instruction>")',
             lines,
         )
 
@@ -111,14 +112,16 @@ class TestStallReasonsSummary(HookTestCase):
         lines = self.assert_why(
             text,
             "- Why: run_unconfirmed; next: @rev-1's Run is open but silent (unconfirmed); "
-            "read its delegate_task result.",
+            'call delegate_task(action="list") once. Running or waiting_to_resume: wait. '
+            "Hermes said that it can continue: check its work, then continue it. Not listed: unknown, "
+            "an empty list closes nothing; check its work before you replace it.",
         )
         self.assertIn(
             "- Stall: unfinished work, no Member confirmed running, no Board post or Run end for 30 min.",
             lines,
         )
-        self.assertNotIn("resume", text.lower())
-        self.assertNotIn("continue", text.lower())
+        self.assertNotIn("resume with", text)
+        self.assertNotIn('action="continue"', text)
 
     def test_no_activity_and_unknown_reasons(self) -> None:
         self.ctx.clock.advance(10 * 60)
@@ -146,11 +149,12 @@ class TestStallReasonsSummary(HookTestCase):
             self.stop(f"s-{i}")
         seq = self.lead_post("@all regroup")
         self.ctx.clock.advance(3600)
-        before = self.dump()
         text = self.pre_llm_context()
+        after_first = self.dump()
+        self.assertEqual(sum("lead_turn" in line for line in after_first), 1, "one Lead turn recorded")
         self.assertLessEqual(len(text), 800)
         self.assertEqual(self.pre_llm_context(), text)
-        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.dump(), after_first)
         self.assertEqual(self.lead_cursor(), 0)
         self.assert_why(
             text,

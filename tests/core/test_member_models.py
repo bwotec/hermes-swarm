@@ -390,6 +390,15 @@ class TestMemberModels(unittest.TestCase):
                 self.assertEqual(r.backend, "model_map")
                 self._check(r, reason=reason, warning=warn, default=default)
 
+    def test_c1_controls_are_not_route_names(self) -> None:
+        for code in range(0x80, 0xA0):
+            with self.subTest(code=code):
+                name = f"bad{chr(code)}name"
+                cfg = _mmap([_opt(name, LEAD)])
+                route = resolve_member_route("routes", cfg, LEAD, name, member="w")
+                self.assertEqual((route.option, route.reason), (None, "route_unknown"))
+                self.assertEqual(resolve_member_route("main", cfg, LEAD).reason, "main_no_route")
+
     def test_option_filtering_and_stdlib_only(self) -> None:
         cfg = _mmap(
             [

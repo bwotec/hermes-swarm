@@ -1,0 +1,18 @@
+{
+  "description": "Shared task-state combinations and the thread state both the server rule (swarm_board.core.plan_state.thread_state) and the Desktop pane rule (desktop/plugin.js planModel) must derive.",
+  "cases": [
+    {"name": "empty thread is queued", "tasks": [], "thread": "queued"},
+    {"name": "all tasks queued", "tasks": ["queued", "queued"], "thread": "queued"},
+    {"name": "partial done with queued sibling stays queued", "tasks": ["done", "queued"], "thread": "queued"},
+    {"name": "all tasks done", "tasks": ["done", "done"], "thread": "done"},
+    {"name": "single stopped task", "tasks": ["idle"], "thread": "stopped"},
+    {"name": "stopped beats queued and partial done", "tasks": ["done", "idle", "queued"], "thread": "stopped"},
+    {"name": "working moves", "tasks": ["working", "done", "queued"], "thread": "moving"},
+    {"name": "review moves", "tasks": ["review", "queued"], "thread": "moving"},
+    {"name": "moving beats stopped", "tasks": ["idle", "working"], "thread": "moving"},
+    {"name": "needs attention beats all", "tasks": ["needs_attention", "working", "done"], "thread": "needs_attention"},
+    {"name": "needs attention beats idle", "tasks": ["idle", "needs_attention"], "thread": "needs_attention"},
+    {"name": "needs attention with done sibling", "tasks": ["needs_attention", "done"], "thread": "needs_attention"},
+    {"name": "all done beats stopped only when every task is done", "tasks": ["done", "done", "done"], "thread": "done"}
+  ]
+}

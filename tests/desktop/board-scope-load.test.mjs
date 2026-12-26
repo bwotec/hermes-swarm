@@ -68,7 +68,7 @@ function interceptMessages(env) {
 
 test('opening the filter panel sends 0 /messages requests; Member chip, category, and search each start the load', async () => {
   const cases = [
-    ['member chip', async (pane) => click(el(pane, '[data-member-chip="verifier"]')), [12, 15]],
+    ['member chip', async (pane) => click(el(pane, '[data-member-chip="verifier"]')), [15, 12]],
     ['category', async (pane) => click(el(pane, '[data-board-category="broadcast"]')), [15]],
     ['search', async (pane) => type(el(pane, '[data-board-search]'), 'early-needle-12'), [12]],
   ]
@@ -119,6 +119,7 @@ test('failing page before_seq=201 keeps shown posts, marks Load earlier failed, 
     .filter((p) => p.seq >= 201 && p.author === 'impl-1')
     .map((p) => p.seq)
     .slice(-200)
+    .reverse()
   const { env, pane } = await openBoard(posts)
   const ctrl = interceptMessages(env)
   try {
@@ -129,7 +130,7 @@ test('failing page before_seq=201 keeps shown posts, marks Load earlier failed, 
     assert.deepEqual(shownSeqs(pane), expectedBeforeRetry, 'shown posts stay mounted on error')
     const earlier = el(pane, '[data-board-earlier]')
     assert.equal(earlier.getAttribute('data-state'), 'failed')
-    assert.equal(textOf(el(earlier, 'button')), 'Retry')
+    assert.equal(textOf(el(earlier, 'button')), 'Earlier posts could not be loaded. Retry')
     assert.equal(textOf(el(pane, '[data-board-scope-partial]')), 'partial: 3 of 5 pages')
 
     ctrl.restore()

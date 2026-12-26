@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from tests.hermes.fake_ctx import pre_llm_call_payload
+from tests.hermes.fake_ctx import pre_llm_call_payload, subagent_stop_payload
 from tests.hermes.test_hooks import LEAD, LEAD_CONV, HookTestCase
 from tests.hermes.test_skills import MAX_SKILL_LINES
-from tests.hermes.test_skills_acceptance_closeout import _SkillCase
+from tests.hermes.test_skills_acceptance_closeout import SKILLS_DIR, _SkillCase, section_body
 
 REJECT = "[done] Verdicts:\nREJECT @impl-1 ac-3 (#1).\nnot exercised: live install."
 
@@ -23,6 +23,17 @@ class TestRejectCapTools(HookTestCase):
         posted = self.post(text, "sa-rev", "child-rev")
         self.assertTrue(posted["ok"], posted)
         return posted
+
+    def next_round(self) -> dict[str, Any]:
+        """The producer delivers, the verifier is resumed and rejects that delivery."""
+        self.post("[done] ready", "sa-impl", "child-impl")
+        self.ctx.fire(
+            "subagent_stop", **subagent_stop_payload(parent_session_id=LEAD, child_session_id="child-rev")
+        )
+        self.ctx.clock.advance(1)
+        self.spawn("sa-rev", "child-rev", goal="[continue] Check it again.")
+        self.ctx.clock.advance(1)
+        return self.verdict(REJECT)
 
     def statuses(self) -> tuple[list[Any], list[Any]]:
         admin = self.ctx.call_as_lead(
@@ -42,13 +53,26 @@ class TestRejectCapTools(HookTestCase):
         self.assertEqual(self.statuses(), ([], []))
 
     def test_status_and_read_status_return_count_seqs_and_capped(self) -> None:
-        seqs = [self.verdict(REJECT)["seq"] for _ in range(3)]
+        seqs = [self.next_round()["seq"] for _ in range(3)]
         self.verdict("[done] @coordinator\nREJECT @impl-1 perf.")
         want = [
             {"producer": "impl-1", "key": "ac-3", "count": 3, "seqs": seqs, "capped": True},
             {"producer": "impl-1", "key": "perf", "count": 1, "seqs": [seqs[-1] + 2], "capped": False},
         ]
         self.assertEqual(self.statuses(), (want, want))
+
+    def test_a_second_verdict_on_a_delivery_leaves_every_surface_at_the_same_number(self) -> None:
+        for count in (1, 2, 3):
+            answers = [self.next_round(), self.verdict(REJECT)]
+            self.assertEqual([a["reject_rounds"][0]["count"] for a in answers], [count, count])
+        full = self.ctx.call_as_lead(
+            "swarm_admin", {"action": "status", "detail": "full"}, session_id=LEAD, conversation_id=LEAD_CONV
+        )
+        for (round_,) in (*self.statuses(), full["reject_rounds"]):
+            self.assertEqual((round_["count"], len(round_["seqs"]), round_["capped"]), (3, 6, True))
+        posts = self.core().read_messages(self.sid).messages
+        (notice,) = [m.text for m in posts if m.author == "system"]
+        self.assertIn("impl-1 has 3 rejected deliveries on `ac-3`", notice)
 
     def test_post_result_returns_only_the_entries_the_verdict_changed(self) -> None:
         first = self.verdict("[done] @coordinator\nREJECT @impl-1 ac-1.")
@@ -65,11 +89,11 @@ class TestRejectCapTools(HookTestCase):
         self.assertEqual([(r["key"], r["count"]) for r in self.statuses()[0]], [("ac-1", 1), ("perf", 1)])
 
     def test_lead_summary_reports_the_unread_mention_of_the_cap_post(self) -> None:
-        self.verdict(REJECT)
-        self.verdict(REJECT)
+        self.next_round()
+        self.next_round()
         self.ctx.call_as_lead("swarm_read", {}, session_id=LEAD, conversation_id=LEAD_CONV)
         self.assertNotIn("unread @coordinator", self.lead_context())
-        third = self.verdict(REJECT)
+        third = self.next_round()
         self.assertEqual(third["reject_rounds"][0]["capped"], True)
         self.assertIn("1 unread @coordinator mention", self.lead_context())
         read = self.ctx.call_as_lead("swarm_read", {}, session_id=LEAD, conversation_id=LEAD_CONV)
@@ -123,14 +147,16 @@ class TestVerifierProportionalReview(_SkillCase):
         body = self.section("## Finish")
         self.has_sentences(
             body,
-            "Only after comparison: post `[done]` with your verdict, mentioning `@coordinator` (the Lead): "
-            "one verdict per producer.",
+            "Judge against your brief even if the producer started you. Tell `@coordinator` if "
+            "anyone asks for a particular verdict. Only after comparison: post `[done]` with your"
+            " verdict, mentioning `@coordinator` (the Lead): one verdict per producer.",
             "`REJECT` only when at least one finding for that producer is Blocking; otherwise `ACCEPT`, with "
             "the Warnings cited as advisories.",
             "Write each verdict on its own line, exactly as `ACCEPT @<member>` or "
             "`REJECT @<member> <criterion-key>` (several keys separated by commas without spaces, the keys "
-            "the Lead gave), in capitals and outside code blocks: the plugin counts every REJECT line per "
-            "producer and key, and the third for the same pair reaches the **Reject cap**.",
+            "the Lead gave), in capitals and outside code blocks. For each producer and key, the third "
+            "distinct rejected delivery reaches the **Reject cap**. Your verdict applies to the producer's "
+            "latest `[done]` when your Run started, not to a `[done]` posted during your Run.",
             "The verdict keeps reporting what was not exercised.",
             "Example, one line each: `[done] @coordinator`, `ACCEPT @impl-2 (#16; advisories #21)`, "
             "`REJECT @impl-1 ac-3 (#19, #20)`, `not exercised: live install.`.",
@@ -154,7 +180,7 @@ class TestCoordinatorRejectRounds(_SkillCase):
     skill = "coordinator"
 
     def test_artifact_item_keys_each_criterion_and_publishes_the_measurement_protocol(self) -> None:
-        start = self.section("## Start: one call, then one dispatch")
+        start = self.section("## Write the contract")
         self.has_sentences(
             start,
             "   - **Artifact.** Deliverable and accepting check.",
@@ -167,25 +193,37 @@ class TestCoordinatorRejectRounds(_SkillCase):
         body = self.section("## Resume, retire, close")
         self.has_sentences(
             body,
-            "- **After a REJECT**, send one bundled fix round to the same author with `continue`, citing the "
-            "finding posts.",
+            "- **After a REJECT**, let a producer that started its checkers repair. Unless the "
+            "next-turn summary calls you, await the Lane report or, outside a Lane, the producer\u2019s "
+            "result. Check `reject_rounds` in `status`"
+            " per producer and criterion. At 1 or 2 bundle remaining fixes in one `continue` to "
+            "the author. Cite finding posts; at 2 require a new approach.",
             "Recheck in proportion: a change to code or tests goes back to the same verifier for the "
             "affected paths and the full suite; a wording-only correction is checked by you on the narrow "
             "diff, with no verifier round.",
             "A Warning is your call: take a cheap fix or record the advisory in the final message; never "
             "reopen accepted code for optional polish.",
         )
+        rejected = body.split("**After a REJECT**", 1)[1]
+        self.assertLess(rejected.index("`reject_rounds`"), rejected.index("`continue`"))
 
     def test_second_and_third_reject_rules(self) -> None:
-        body = self.section("## Resume, retire, close")
         self.has_sentences(
-            body,
-            "- **Repeated REJECTs.** Second REJECT on the same producer and criterion: change the approach, "
-            "not the patch.",
-            "Third REJECT for that pair (the Reject cap): no further fix round on that approach; the plugin "
-            "posts the cap on the Board to `@coordinator` and lists it in `reject_rounds` in status.",
-            "Accept with a caveat posted on the Board and reported in the final message as failed, never as "
-            "verified; or change strategy (another design, another Member, a narrower scope); or ask the "
+            self.section("## Resume, retire, close"),
+            "- On the third rejected delivery (Reject cap), stop fixes on that approach. Change "
+            "strategy, ask once or post a caveat and report failure, never verification.",
+        )
+
+        waves = (SKILLS_DIR / self.skill / "references/later-waves.md").read_text(encoding="utf-8")
+        self.has_sentences(
+            section_body(waves, "## At the Reject cap"),
+            "- Check `reject_rounds` in status and the Board notice to `@coordinator`. Count by "
+            "producer and criterion.",
+            "- For example, if three distinct deliveries by the same producer fail the same parser "
+            "criterion, switch designs, assign a different Member or narrow the scope with permission. "
+            "Another patch on that approach is not an option.",
+            "- If you accept with a caveat, post it on the Board and report that criterion as "
+            "failed in the final message, never as verified. Otherwise change strategy or ask the "
             "operator once.",
         )
 

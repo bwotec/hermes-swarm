@@ -1,4 +1,4 @@
-// Full-history loader through the Graph tab, scope isolation, polling cadence, and lifecycle.
+// Full-history loader through the Mentions view of the Graph tab, scope isolation, polling cadence, and lifecycle.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
@@ -128,14 +128,20 @@ async function openSwarm(swarms, title = /Ship/) {
   return { env, pane }
 }
 
+/** The Graph on Mentions, the view that needs the full history. */
+async function openMentions(pane) {
+  await click(button(pane, 'Graph'))
+  await click(requireEl(pane, '[data-graph-view="mentions"]'))
+}
+
 // -- Full-history loader through Graph tab ----------------------------------------------------
 
-test('first visit to Graph on a 500-post Board costs at most 3 /messages requests; later polls and revisits add 0', async () => {
+test('first visit to Mentions on a 500-post Board costs at most 3 /messages requests; later polls and revisits add 0', async () => {
   const { env, pane } = await openSwarm([{ id: 'sw1', title: 'Ship', members, plan, posts: fiveHundredPosts() }])
   assert.equal(messagesCalls(env).length, 0, 'Overview does not fetch older Board pages')
 
   env.clearCalls()
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.equal(absent(pane, '[data-graph-tab]'), false)
   assert.match(textOf(requireEl(pane, '[data-graph-tab]')), /\b500 posts\b/)
 
@@ -150,19 +156,20 @@ test('first visit to Graph on a 500-post Board costs at most 3 /messages request
   // Board tab reuses the shared loaded history with 0 extra requests.
   await click(button(pane, 'Board'))
   assert.equal(shownSeqs(pane).length, 200)
-  assert.equal(shownSeqs(pane)[0], 301)
-  assert.equal(shownSeqs(pane).at(-1), 500)
+  assert.equal(shownSeqs(pane)[0], 500)
+  assert.equal(shownSeqs(pane).at(-1), 301)
   assert.equal(hasButton(pane, 'Load earlier'), true)
-  assert.equal(textOf(requireEl(pane, '[data-board-earlier-count]')), '300 earlier posts not shown')
+  assert.equal(textOf(requireEl(pane, '[data-board-earlier-count]')), '200 stay older')
   assert.equal(messagesCalls(env).length, 0)
 
-  await click(button(pane, 'Graph'))
-  assert.equal(messagesCalls(env).length, 0, 'revisiting Graph adds no /messages requests')
+  await openMentions(pane)
+  assert.equal(messagesCalls(env).length, 0, 'revisiting Mentions adds no /messages requests')
 })
 
 test('Graph-loaded history survives both a delta answer and a full backend answer with 0 extra /messages requests', async () => {
   const { env, pane } = await openSwarm([{ id: 'sw1', title: 'Ship', members, plan, posts: fiveHundredPosts() }])
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
+  await click(requireEl(pane, '[data-graph-view="colony"]'))
   assert.equal(absent(pane, '[data-graph-tab]'), false)
 
   env.clearCalls()
@@ -188,10 +195,10 @@ test('Graph-loaded history survives both a delta answer and a full backend answe
 
   await click(button(pane, 'Board'))
   assert.equal(shownSeqs(pane).length, 200)
-  assert.equal(shownSeqs(pane)[0], 302)
-  assert.equal(shownSeqs(pane).at(-1), 501)
+  assert.equal(shownSeqs(pane)[0], 501)
+  assert.equal(shownSeqs(pane).at(-1), 302)
   assert.equal(hasButton(pane, 'Load earlier'), true)
-  assert.equal(textOf(requireEl(pane, '[data-board-earlier-count]')), '301 earlier posts not shown')
+  assert.equal(textOf(requireEl(pane, '[data-board-earlier-count]')), '201 stay older')
   await type(requireEl(pane, '[data-board-search]'), 'needle-twelve')
   assert.deepEqual(shownSeqs(pane), [12])
   assert.equal(messagesCalls(env).length, 0)
@@ -204,7 +211,7 @@ test('profile switch drops Graph-loaded history and never merges a held in-fligh
     [{ id: 'sw1', title: 'Default Swarm', members, plan, posts: twoFiftyPosts('default', 'DEFAULT-GRAPH-SECRET') }],
     /Default Swarm/,
   )
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.ok(messagesCalls(env).length >= 1)
 
   const workBackend = fakeBackend({
@@ -220,9 +227,9 @@ test('profile switch drops Graph-loaded history and never merges a held in-fligh
   assert.equal(absent(pane, '[data-board-earlier-count]'), true)
   assert.doesNotMatch(textOf(pane), /DEFAULT-GRAPH-SECRET/)
 
-  // Hold work's in-flight /messages load started by opening Graph, then switch to personal.
+  // Hold work's in-flight /messages load started by opening Mentions, then switch to personal.
   const held = holdMessages(env)
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.equal(held.count(), 1)
 
   const personalBackend = fakeBackend({
@@ -248,7 +255,7 @@ test('connection switch drops Graph-loaded history and never merges a held in-fl
     [{ id: 'sw1', title: 'Local Swarm', members, plan, posts: twoFiftyPosts('local', 'LOCAL-GRAPH-SECRET') }],
     /Local Swarm/,
   )
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.ok(messagesCalls(env).length >= 1)
 
   const remote1 = fakeBackend({
@@ -265,7 +272,7 @@ test('connection switch drops Graph-loaded history and never merges a held in-fl
   assert.doesNotMatch(textOf(pane), /LOCAL-GRAPH-SECRET/)
 
   const held = holdMessages(env)
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.equal(held.count(), 1)
 
   const remote2 = fakeBackend({
@@ -294,7 +301,7 @@ test('Swarm switch drops Graph-loaded history and never merges a held in-flight 
     ],
     /Alpha/,
   )
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.ok(messagesCalls(env).length >= 1)
 
   // Leaving and re-selecting Alpha drops previously loaded history.
@@ -307,7 +314,7 @@ test('Swarm switch drops Graph-loaded history and never merges a held in-flight 
 
   // Hold Alpha's Graph history request, switch to Beta, release Alpha's answer late.
   const heldA = holdMessages(env, (p) => p.includes('/swarms/sw-a/messages'))
-  await click(button(pane, 'Graph'))
+  await openMentions(pane)
   assert.equal(heldA.count(), 1)
 
   await click(button(pane, 'Swarms'))

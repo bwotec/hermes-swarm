@@ -255,8 +255,8 @@ test('above 300 rows the viewer keeps the newest 300, shows omitted notice, appe
   const firstText = textOf(pane.querySelector('[data-transcript-row]'))
   const allRows = [...pane.querySelectorAll('[data-transcript-row]')]
   const lastText = textOf(allRows.at(-1))
-  assert.match(firstText, /row-50\b/, 'oldest kept row is row-50')
-  assert.match(lastText, /row-349\b/, 'newest kept row is row-349')
+  assert.match(firstText, /row-349\b/, 'newest kept row is row-349, drawn first')
+  assert.match(lastText, /row-50\b/, 'oldest kept row is row-50, drawn last')
   assert.doesNotMatch(panelText(pane), /\brow-0\b/, 'evicted row-0 is not rendered')
 
   const omitted = pane.querySelector('[data-transcript-omitted]')
@@ -270,8 +270,8 @@ test('above 300 rows the viewer keeps the newest 300, shows omitted notice, appe
     await env.tick()
     assert.equal(rowCount(pane), TRANSCRIPT_MAX_ROWS)
     assert.match(textOf(pane.querySelector('[data-transcript-omitted]')), /\b52\b/, 'omitted count increases to 52')
-    assert.match(textOf(pane.querySelector('[data-transcript-row]')), /row-52\b/)
-    assert.match(textOf([...pane.querySelectorAll('[data-transcript-row]')].at(-1)), /row-351\b/)
+    assert.match(textOf(pane.querySelector('[data-transcript-row]')), /row-351\b/)
+    assert.match(textOf([...pane.querySelectorAll('[data-transcript-row]')].at(-1)), /row-52\b/)
     assert.equal(spy.count(), 2, 'stable keys render only the 2 newly appended rows (+2, not +300)')
   } finally {
     spy.restore()
@@ -295,7 +295,7 @@ test('a finished transcript above 300 rows keeps the newest 300, states omitted 
   await openTranscript(pane, 'impl-1')
   assert.equal(rowCount(pane), TRANSCRIPT_MAX_ROWS)
   assert.match(textOf(pane.querySelector('[data-transcript-omitted]')), /\b150\b/)
-  assert.match(textOf([...pane.querySelectorAll('[data-transcript-row]')].at(-1)), /msg-449\b/)
+  assert.match(textOf(pane.querySelector('[data-transcript-row]')), /msg-449\b/)
   assert.equal(tailTimers(env), 0, 'tail stops when finished')
   assert.match(panelText(pane), /Finished\./)
 
@@ -358,7 +358,7 @@ test('a finished viewer left open resumes when its Member gets a new Run on the 
   assert.equal(tailTimers(env), 0, 'tail stopped after Run 1')
   assert.match(panelText(pane), /Finished\./)
   const rowBodies = () => [...pane.querySelectorAll('[data-transcript-row]')].map((el) => textOf(el.lastElementChild))
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.'])
+  assert.deepEqual(rowBodies(), ['Run 1 done.', 'First run'])
 
   // Lead resumes impl-1 with continue (new Run 2 on the SAME subagent_id `sa-1`).
   const beforeResumeReqs = transcriptRequests(env).length
@@ -390,7 +390,7 @@ test('a finished viewer left open resumes when its Member gets a new Run on the 
   assert.equal(tailTimers(env), 1, 'tail restarted for Run 2')
   assert.match(panelText(pane), /Running/)
   assert.doesNotMatch(panelText(pane), /Finished\./)
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.', 'Continue please', 'Working on Run 2.'])
+  assert.deepEqual(rowBodies(), ['Working on Run 2.', 'Continue please', 'Run 1 done.', 'First run'])
   const resumedReqs = transcriptRequests(env).slice(beforeResumeReqs)
   assert.equal(resumedReqs.length >= 1, true, 'polled transcript after resume')
   assert.equal(resumedReqs[0].params.cursor, 'cursor:lead-session:sa-1:oldest:2', 'resumed from previous cursor without resetting')
@@ -408,7 +408,7 @@ test('a finished viewer left open resumes when its Member gets a new Run on the 
   ])
   await env.tick()
 
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.', 'Continue please', 'Working on Run 2.', 'Run 2 done.'])
+  assert.deepEqual(rowBodies(), ['Run 2 done.', 'Working on Run 2.', 'Continue please', 'Run 1 done.', 'First run'])
   assert.equal(tailTimers(env), 0, 'tail stops again after Run 2 finishes')
   assert.match(panelText(pane), /Finished\./)
   const askedAfterRun2 = transcriptRequests(env).length
@@ -578,7 +578,7 @@ test('a finished viewer stays running while waiting for a delayed gateway Run 2,
   await openTranscript(pane, 'impl-1')
   assert.equal(tailTimers(env), 0, 'finished Run 1 has no tail timer')
   assert.match(statusText(), /Finished\./)
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.'])
+  assert.deepEqual(rowBodies(), ['Run 1 done.', 'First run'])
 
   // Board records Run 2 on the same subagent_id while the gateway still answers running: false, rows: [].
   const sw = env.backend.swarm('sw1')
@@ -606,7 +606,7 @@ test('a finished viewer stays running while waiting for a delayed gateway Run 2,
   assert.match(statusText(), /Running/, 'returns to Running when board records Run 2')
   assert.doesNotMatch(panelText(pane), /Finished\./, 'does not fall back to Finished while gateway lags')
   assert.equal(tailTimers(env), 1, 'keeps 1 tail timer while awaiting gateway Run 2')
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.'])
+  assert.deepEqual(rowBodies(), ['Run 1 done.', 'First run'])
 
   // Two more ticks while gateway STILL answers running: false, rows: []: stays Running on the SAME single tail timer.
   const timersAfterResume = env.timersCreated()
@@ -623,7 +623,7 @@ test('a finished viewer stays running while waiting for a delayed gateway Run 2,
   assert.equal(env.timersCreated(), timersAfterResume, 'did not spawn a second concurrent timer')
   assert.equal(env.liveIntervals().filter((t) => t.ms === TAIL_MS)[0] === resumeTailTimer, true, 'same tail timer stays active')
   assert.equal(transcriptRequests(env).length > reqsAfterResume, true, 'tail timer kept polling gateway')
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.'], 'Run 1 rows stay intact while waiting')
+  assert.deepEqual(rowBodies(), ['Run 1 done.', 'First run'], 'Run 1 rows stay intact while waiting')
 
   // Gateway finally starts Run 2 and emits rows on the same cursor.
   const beforeStartReqs = transcriptRequests(env).length
@@ -631,7 +631,7 @@ test('a finished viewer stays running while waiting for a delayed gateway Run 2,
   gateway.append('sa-1', user('Continue please'), assistant('Working on Run 2.'))
   await env.tick()
 
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.', 'Continue please', 'Working on Run 2.'])
+  assert.deepEqual(rowBodies(), ['Working on Run 2.', 'Continue please', 'Run 1 done.', 'First run'])
   assert.match(statusText(), /Running/)
   assert.doesNotMatch(panelText(pane), /Finished\./)
   assert.equal(tailTimers(env), 1, 'tail timer stays active while Run 2 is running')
@@ -644,7 +644,7 @@ test('a finished viewer stays running while waiting for a delayed gateway Run 2,
   gateway.finish('sa-1')
   await env.tick()
 
-  assert.deepEqual(rowBodies(), ['First run', 'Run 1 done.', 'Continue please', 'Working on Run 2.', 'Run 2 done.'])
+  assert.deepEqual(rowBodies(), ['Run 2 done.', 'Working on Run 2.', 'Continue please', 'Run 1 done.', 'First run'])
   assert.match(statusText(), /Finished\./)
   assert.doesNotMatch(panelText(pane), /Running/)
   assert.equal(tailTimers(env), 0, 'tail stops after Run 2 finishes')
@@ -739,7 +739,7 @@ test('detail showing Run 2 while Run 1 tail is active survives gateway running: 
   assert.equal(tailTimers(env), 1, 'running Run 1 has 1 live tail timer')
   assert.match(statusText(), /Running/)
   assert.doesNotMatch(panelText(pane), /Finished\./)
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply'])
+  assert.deepEqual(rowBodies(), ['Run 1 reply', 'Run 1 ask'])
 
   // While Run 1's tail is still active, detail records Run 2 and gateway finishes Run 1 with no new rows yet.
   const beforeOverlapReqs = transcriptRequests(env).length
@@ -772,7 +772,7 @@ test('detail showing Run 2 while Run 1 tail is active survives gateway running: 
   assert.match(statusText(), /Running/, 'stays on Running while Run 2 is open in detail')
   assert.doesNotMatch(panelText(pane), /Finished\./, 'does not flip to Finished during Run 1 -> Run 2 overlap')
   assert.equal(tailTimers(env), 1, 'keeps 1 live tail timer across running: false overlap')
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply'], 'Run 1 rows stay intact')
+  assert.deepEqual(rowBodies(), ['Run 1 reply', 'Run 1 ask'], 'Run 1 rows stay intact')
 
   // Gateway now starts Run 2 on the same cursor.
   const beforeRun2Reqs = transcriptRequests(env).length
@@ -782,7 +782,7 @@ test('detail showing Run 2 while Run 1 tail is active survives gateway running: 
 
   assert.match(statusText(), /Running/)
   assert.doesNotMatch(panelText(pane), /Finished\./)
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply', 'Run 2 ask', 'Run 2 reply'])
+  assert.deepEqual(rowBodies(), ['Run 2 reply', 'Run 2 ask', 'Run 1 reply', 'Run 1 ask'])
   assert.equal(tailTimers(env), 1, 'tail timer stays active while Run 2 is running')
   const run2Reqs = transcriptRequests(env).slice(beforeRun2Reqs)
   assert.equal(run2Reqs.length >= 1, true, 'polled transcript once gateway started Run 2')
@@ -801,7 +801,7 @@ test('detail showing Run 2 while Run 1 tail is active survives gateway running: 
   ])
   await env.tick()
 
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply', 'Run 2 ask', 'Run 2 reply', 'Run 2 done'])
+  assert.deepEqual(rowBodies(), ['Run 2 done', 'Run 2 reply', 'Run 2 ask', 'Run 1 reply', 'Run 1 ask'])
   assert.match(statusText(), /Finished\./)
   assert.doesNotMatch(panelText(pane), /Running/)
   assert.equal(tailTimers(env), 0, 'tail stops after Run 2 finishes')
@@ -826,7 +826,7 @@ test('gateway stopping Run 1 before detail shows Run 2 finishes first, resumes w
   await openTranscript(pane, 'impl-1')
   assert.equal(tailTimers(env), 1)
   assert.match(statusText(), /Running/)
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply'])
+  assert.deepEqual(rowBodies(), ['Run 1 reply', 'Run 1 ask'])
 
   // Gateway reports Run 1 stopped first, before detail has Run 2.
   gateway.finish('sa-1')
@@ -835,7 +835,7 @@ test('gateway stopping Run 1 before detail shows Run 2 finishes first, resumes w
   assert.match(statusText(), /Finished\./, 'gateway stopping Run 1 finishes the viewer')
   assert.doesNotMatch(panelText(pane), /Running/)
   assert.equal(tailTimers(env), 0, 'tail stops when gateway finishes Run 1')
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply'])
+  assert.deepEqual(rowBodies(), ['Run 1 reply', 'Run 1 ask'])
 
   // Detail updates with Run 2 while gateway still answers running: false, rows: [].
   const beforeDetailRun2Reqs = transcriptRequests(env).length
@@ -867,7 +867,7 @@ test('gateway stopping Run 1 before detail shows Run 2 finishes first, resumes w
   assert.match(statusText(), /Running/, 'returns to Running when detail records Run 2')
   assert.doesNotMatch(panelText(pane), /Finished\./)
   assert.equal(tailTimers(env), 1, 'keeps 1 tail timer while waiting for gateway to start Run 2')
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply'])
+  assert.deepEqual(rowBodies(), ['Run 1 reply', 'Run 1 ask'])
 
   // Gateway starts Run 2 on the same cursor.
   const beforeRun2Reqs = transcriptRequests(env).length
@@ -877,7 +877,7 @@ test('gateway stopping Run 1 before detail shows Run 2 finishes first, resumes w
 
   assert.match(statusText(), /Running/)
   assert.doesNotMatch(panelText(pane), /Finished\./)
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply', 'Run 2 ask', 'Run 2 reply'])
+  assert.deepEqual(rowBodies(), ['Run 2 reply', 'Run 2 ask', 'Run 1 reply', 'Run 1 ask'])
   assert.equal(tailTimers(env), 1, 'tail timer stays active while Run 2 is running')
   const run2Reqs = transcriptRequests(env).slice(beforeRun2Reqs)
   assert.equal(run2Reqs.length >= 1, true, 'polled transcript once gateway started Run 2')
@@ -898,7 +898,7 @@ test('gateway stopping Run 1 before detail shows Run 2 finishes first, resumes w
   assert.match(statusText(), /Finished\./)
   assert.doesNotMatch(panelText(pane), /Running/)
   assert.equal(tailTimers(env), 0, 'tail stops after Run 2 finishes')
-  assert.deepEqual(rowBodies(), ['Run 1 ask', 'Run 1 reply', 'Run 2 ask', 'Run 2 reply'])
+  assert.deepEqual(rowBodies(), ['Run 2 reply', 'Run 2 ask', 'Run 1 reply', 'Run 1 ask'])
   const askedAfterRun2 = transcriptRequests(env).length
   await env.tick()
   await env.tick()
@@ -1054,9 +1054,9 @@ for (const [language, words] of [
     assert.equal(hasHairline, true, 'rows are separated by hairline dividers')
 
     // Role labels stay normal case in text (preserving transcript.test.mjs) and uppercase via CSS.
-    const userRole = exactBox(rows[0], new RegExp(`^${words.roleUser}$`))
+    const userRole = exactBox(rows[2], new RegExp(`^${words.roleUser}$`))
     assert.equal(userRole !== null, true, `role label "${words.roleUser}"`)
-    assert.equal(hasUppercaseTransform(userRole, rows[0]), true, 'role label uses textTransform: uppercase')
+    assert.equal(hasUppercaseTransform(userRole, rows[2]), true, 'role label uses textTransform: uppercase')
 
     const toolRow = rows[1]
     const toolRole = exactBox(toolRow, new RegExp(`^${words.roleTool}$`))
@@ -1074,7 +1074,7 @@ for (const [language, words] of [
     assert.match(toolOutput.style.background, /var\(--/, 'tool output sits in a soft themed block')
 
     // Assistant row role and monospace timestamp.
-    const assistantRow = rows[2]
+    const assistantRow = rows[0]
     const assistantRole = exactBox(assistantRow, new RegExp(`^${words.roleAssistant}$`))
     assert.equal(assistantRole !== null, true)
     assert.equal(hasUppercaseTransform(assistantRole, assistantRow), true)

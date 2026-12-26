@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { PLUGIN_PATH, absent, act, button, cleanup, click, makeCtx, member, mount, openPane, setup, textOf } from './harness.mjs'
+import { PLUGIN_PATH, absent, act, button, cleanup, click, makeCtx, member, mount, openPane, readMarkKey, setup, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
@@ -14,16 +14,18 @@ const COPY = {
     acknowledged: 'Acknowledged · still stalled',
     undo: 'Undo',
     copy: 'Copy close command',
-    needsAttention: 'Needs attention',
-    needsYou: 'Needs you',
+    // What the chip says: the cue and why.
+    chipStall: 'Needs attention The work has stopped',
+    chipMember: 'Needs attention 1 Member needs a next step',
+    chipYou: 'Needs you The Lead waits for a message',
   },
   'pt-BR': {
     acknowledge: 'Marcar como visto',
     acknowledged: 'Visto · ainda parado',
     undo: 'Desfazer',
     copy: 'Copiar comando de encerramento',
-    needsAttention: 'Precisa de atenção',
-    needsYou: 'Precisa de você',
+    chipStall: 'Precisa de atenção O trabalho parou',
+    chipYou: 'Precisa de você O Lead espera uma mensagem',
   },
 }
 
@@ -52,6 +54,9 @@ const urgencyCues = (root) => root.querySelectorAll('[data-needs-you], [data-nee
 const ackButton = (pane) => pane.querySelector('button[data-stall-acknowledge]')
 const ackLine = (pane) => pane.querySelector('[data-stall-acknowledged]')
 
+/** The label on the chip, and after it the reason, which only its tooltip has. */
+const said = (chip) => [textOf(chip), (chip.getAttribute('title') ?? '').replace(/^[^:]*: /, '')].join(' ')
+
 async function chipOf(env) {
   await env.tick()
   const chip = await mount(env.contribution('statusBar.right').render())
@@ -77,7 +82,7 @@ test('opening the Swarm acknowledges nothing; the explicit click does, in both l
     const env = await setup({ language, swarms: [stalled()] })
     const pane = await openSwarm(env)
     for (let i = 0; i < 3; i += 1) await env.tick()
-    assert.equal(textOf(await chipOf(env)), copy.needsAttention, `${language}: opening and polling keep the chip`)
+    assert.equal(said(await chipOf(env)), copy.chipStall, `${language}: opening and polling keep the chip`)
     assert.equal(pane.querySelector('[data-stall-banner]') !== null, true, `${language}: the Stall alert stays`)
     assert.equal(textOf(ackButton(pane)), copy.acknowledge, `${language}: Acknowledge button`)
     assert.equal(textOf(pane.querySelector('[data-stall-banner] button[data-copy-close]')), copy.copy, `${language}: copy close on the alert`)
@@ -127,14 +132,14 @@ test('the acknowledgement survives a reload and stays in its own connection and 
   assert.equal(ackLine(again) !== null, true, 'acknowledged line after reload')
 
   env.fake.profile.set('work')
-  assert.equal(textOf(await chipOf(reloaded)), COPY.en.needsAttention, 'another profile does not see it')
+  assert.equal(said(await chipOf(reloaded)), COPY.en.chipStall, 'another profile does not see it')
   env.fake.profile.set('default')
   assert.equal(urgencyCues(await chipOf(reloaded)), 0, 'back in its profile it is acknowledged again')
   env.fake.connectionId.set('remote-1')
-  assert.equal(textOf(await chipOf(reloaded)), COPY.en.needsAttention, 'another connection does not see it')
+  assert.equal(said(await chipOf(reloaded)), COPY.en.chipStall, 'another connection does not see it')
   env.fake.connectionId.set(null)
   env.fake.focusedSessionOwner.set({ connectionId: null, profile: 'research' })
-  assert.equal(textOf(await chipOf(reloaded)), COPY.en.needsAttention, 'the focused chat owner scope does not see it')
+  assert.equal(said(await chipOf(reloaded)), COPY.en.chipStall, 'the focused chat owner scope does not see it')
 })
 
 /** The acknowledgement stored for Swarm `id` under the (connection, profile) ctx.rest reads from. */
@@ -157,7 +162,7 @@ test('Desktop 1.0.0-1.0.2: the mark and the close command follow the window prof
   assert.equal(urgencyCues(await chipOf(env)), 0, 'refocusing the same Board keeps it acknowledged')
   env.fake.focusedSessionOwner.set({ connectionId: 'local', profile: 'research' })
   env.fake.profile.set('work')
-  assert.equal(textOf(await chipOf(env)), COPY.en.needsAttention, 'another window profile does not see it')
+  assert.equal(said(await chipOf(env)), COPY.en.chipStall, 'another window profile does not see it')
 })
 
 test('Desktop 1.0.3+: the mark and the close command follow the chat owner, else the gateway profile', async () => {
@@ -175,11 +180,11 @@ test('Desktop 1.0.3+: the mark and the close command follow the chat owner, else
   env.fake.profile.set('default')
   assert.equal(urgencyCues(await chipOf(env)), 0, 'refocusing the same Board keeps it acknowledged')
   env.fake.focusedSessionOwner.set({ connectionId: 'c1', profile: 'research' })
-  assert.equal(textOf(await chipOf(env)), COPY.en.needsAttention, 'a resolved owner routes elsewhere and does not see it')
+  assert.equal(said(await chipOf(env)), COPY.en.chipStall, 'a resolved owner routes elsewhere and does not see it')
   env.fake.focusedSessionOwner.set({ connectionId: null, profile: '' })
   assert.equal(urgencyCues(await chipOf(env)), 0, 'an owner with empty halves falls back to the window scope')
   env.fake.gatewayProfile.set('work')
-  assert.equal(textOf(await chipOf(env)), COPY.en.needsAttention, 'another gateway profile under the same chat does not see it')
+  assert.equal(said(await chipOf(env)), COPY.en.chipStall, 'another gateway profile under the same chat does not see it')
 })
 
 test('Desktop 1.0.3+: a gateway profile switch alone resets the pane to the new scope', async () => {
@@ -202,7 +207,7 @@ test('a new Stall episode brings back the alert and the chip; Undo does the same
   await env.tick()
   assert.equal(pane.querySelector('[data-stall-banner]') !== null, true, 'new activity: alert back')
   assert.equal(absent(pane, '[data-stall-acknowledged]'), true, 'new activity: line gone')
-  assert.equal(textOf(await chipOf(env)), COPY.en.needsAttention, 'new activity: chip back')
+  assert.equal(said(await chipOf(env)), COPY.en.chipStall, 'new activity: chip back')
 
   await click(ackButton(pane))
   env.backend.setStall('sw1', { reason: 'not_dispatched' })
@@ -220,7 +225,7 @@ test('a new Stall episode brings back the alert and the chip; Undo does the same
   await click(ackButton(pane))
   await click(ackLine(pane).querySelector('button[data-stall-undo]'))
   assert.equal(pane.querySelector('[data-stall-banner]') !== null, true, 'Undo: alert back at once')
-  assert.equal(textOf(await chipOf(env)), COPY.en.needsAttention, 'Undo: chip back')
+  assert.equal(said(await chipOf(env)), COPY.en.chipStall, 'Undo: chip back')
 })
 
 test('Acknowledge never hides a Member that needs attention, Needs you, or another urgent Swarm', async () => {
@@ -234,7 +239,7 @@ test('Acknowledge never hides a Member that needs attention, Needs you, or anoth
   })
   const pane = await openSwarm(attention)
   await click(ackButton(pane))
-  assert.equal(textOf(await chipOf(attention)), COPY.en.needsAttention, 'Member attention keeps the chip')
+  assert.equal(said(await chipOf(attention)), COPY.en.chipMember, 'Member attention keeps the chip')
   assert.equal(pane.querySelector('[data-attention-line="lead"][data-member="impl-1"]') !== null, true, 'Member line stays')
   await backToList(attention, pane)
   assert.equal(listCues(pane, 'sw1'), 1, 'Member attention keeps the list cue')
@@ -245,7 +250,7 @@ test('Acknowledge never hides a Member that needs attention, Needs you, or anoth
     const youPane = await openSwarm(needsYou)
     assert.equal(youPane.querySelector('[data-stall-banner]') !== null, true, `${language}: needs_you alert`)
     assert.equal(absent(youPane, 'button[data-stall-acknowledge]'), true, `${language}: no Acknowledge with needs_you`)
-    assert.equal(textOf(await chipOf(needsYou)), copy.needsYou, `${language}: chip says Needs you`)
+    assert.equal(said(await chipOf(needsYou)), copy.chipYou, `${language}: chip says Needs you`)
     await cleanup()
   }
 
@@ -253,7 +258,7 @@ test('Acknowledge never hides a Member that needs attention, Needs you, or anoth
   const first = await openSwarm(two)
   await click(ackButton(first))
   const chip = await chipOf(two)
-  assert.equal(textOf(chip), COPY.en.needsAttention, 'a second urgent Swarm keeps the chip')
+  assert.equal(said(chip), COPY.en.chipStall, 'a second urgent Swarm keeps the chip')
   await backToList(two, first)
   assert.deepEqual([listCues(first, 'sw1'), listCues(first, 'sw2')], [0, 1], 'only the acknowledged Swarm is quiet')
   await click(chip)
@@ -264,7 +269,7 @@ test('Acknowledge never hides a Member that needs attention, Needs you, or anoth
 test('unchanged polls keep the acknowledgement, and the read mark still works', async () => {
   const env = await setup({ swarms: [stalled({ posts: [{ text: 'one' }, { text: 'two' }, { text: 'three' }] })] })
   const pane = await openSwarm(env)
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
   await click(ackButton(pane))
   const rev = env.backend.swarm('sw1').rev
   for (let i = 0; i < 3; i += 1) await env.tick()
@@ -273,7 +278,7 @@ test('unchanged polls keep the acknowledgement, and the read mark still works', 
 
   await click(pane.querySelector('[data-tab="board"]'))
   await env.advance(READ_MARK_DELAY_MS)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 3, 'the read mark moves as before')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 3, 'the read mark moves as before')
   await click(pane.querySelector('[data-tab="overview"]'))
   assert.equal(ackLine(pane) !== null, true, 'the read mark leaves the acknowledgement alone')
   assert.equal(env.calls.every((c) => !c.opts?.method || c.opts.method === 'GET'), true, 'only GET requests')

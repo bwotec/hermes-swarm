@@ -581,7 +581,7 @@ test('the tick ignores Swarm state: active Swarm with working Lead keeps Live he
   const leadStatus = pane.querySelector('[data-team-lead] [data-status]')
   assert.equal(leadStatus !== null, true, 'Lead status badge exists in Team')
   assert.equal(leadStatus.getAttribute('data-status'), 'working', 'Lead data-status stays working')
-  assert.equal(textOf(leadStatus), 'Working', 'Lead status text stays Working')
+  assert.equal(textOf(leadStatus), 'Coordinator', 'the Lead card says only the role')
 
   await cleanup()
 

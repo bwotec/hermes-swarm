@@ -7,9 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from swarm_board import register
 from swarm_board.api.handlers import ApiContext, dispatch
+from swarm_board.hermes import config
 from swarm_board.hermes.config import (
     SwarmSettings,
     configured_lead_model,
@@ -57,7 +59,7 @@ class TestMemberModelsSettings(unittest.TestCase):
             ctx.set_setting("member_models", raw_value)
         register(ctx)
         ctx.call_as_lead("swarm_admin", {"action": "start", "title": "t"}, session_id=LEAD)
-        status = ctx.call_as_lead("swarm_admin", {"action": "status"}, session_id=LEAD)
+        status = ctx.call_as_lead("swarm_admin", {"action": "status", "detail": "full"}, session_id=LEAD)
         api_ctx = ApiContext(db_path=self.db_path, config_reader=ctx.swarm_board_config_reader)
         health = dispatch(api_ctx, "GET", "/health", {})
         self.assertEqual(health.status, 200, health.body)
@@ -121,6 +123,24 @@ class TestMemberModelsSettings(unittest.TestCase):
                 status_mode, health_mode = self._status_and_health(mode)
                 self.assertEqual(status_mode, mode)
                 self.assertEqual(health_mode, mode)
+
+    def test_lead_model_reads_and_writes_hold_the_same_lock(self) -> None:
+        scope = str(self.db_path)
+        models: dict[tuple[str, str], str] = {}
+
+        def store(key: tuple[str, str], model: str) -> None:
+            self.assertTrue(config._LEAD_MODELS_LOCK.locked(), "unlocked write")
+            models[key] = model
+
+        def lookup(key: tuple[str, str]) -> str | None:
+            self.assertTrue(config._LEAD_MODELS_LOCK.locked(), "unlocked read")
+            return models.get(key)
+
+        with patch.object(config, "_LEAD_MODELS") as cache:
+            cache.__setitem__.side_effect = store
+            cache.get.side_effect = lookup
+            remember_lead_model(scope, LEAD, "model-a")
+            self.assertEqual(remembered_lead_model(scope, LEAD), "model-a")
 
     def test_lead_model_store_is_bounded_and_ignores_blanks(self) -> None:
         scope = str(self.db_path)

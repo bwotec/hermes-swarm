@@ -84,6 +84,8 @@ test('old-shape Plans match planText/planThreads/planTask today with label-only 
       {
         title: 'Rewrite checkout form',
         owner: 'impl-1',
+        owners: ['impl-1'],
+        missing: [],
         threadIndex: null,
         threadId: null,
         status: 'working',
@@ -92,6 +94,8 @@ test('old-shape Plans match planText/planThreads/planTask today with label-only 
       {
         title: 'Add API checks',
         owner: 'impl-2',
+        owners: ['impl-2'],
+        missing: [],
         threadIndex: null,
         threadId: null,
         status: 'done',
@@ -253,7 +257,7 @@ test('new-shape Plans derive every Overview status including idle, shared owner 
   assert.deepEqual(stateByTitle.get('Still queued'), { status: 'queued', state: 'Up next' })
   assert.deepEqual(stateByTitle.get('Unknown status'), { status: 'queued', state: 'Up next' })
   assert.deepEqual(stateByTitle.get('No overview row'), { status: 'queued', state: 'Up next' })
-  assert.deepEqual(stateByTitle.get('Unowned task'), { status: 'queued', state: 'Up next' })
+  assert.deepEqual(stateByTitle.get('Unowned task'), { status: 'unassigned', state: 'No owner' })
 
   // One owner holding several tasks shows that owner's status on every task.
   const workingTasks = model.tasks.filter((task) => task.owner === 'm-working')
@@ -312,8 +316,8 @@ test('owners match roster by exact Member name only: no prefix, case, @, fuzzy, 
     'Old-shape prototype key',
   ]) {
     assert.equal(byTitle.get(title).owner, null, title)
-    assert.equal(byTitle.get(title).status, 'queued', title)
-    assert.equal(byTitle.get(title).state, 'Up next', title)
+    assert.equal(byTitle.get(title).status, 'unassigned', title)
+    assert.equal(byTitle.get(title).state, 'No owner', title)
   }
   assert.equal(byTitle.get('Old-shape exact key').owner, 'impl-10')
   assert.equal(byTitle.get('Old-shape exact key').state, 'Done')
@@ -349,9 +353,9 @@ test('unmentioned non-Lead workers yield one handle-titled task in no thread; th
   assert.equal(
     JSON.stringify(empty.tasks),
     JSON.stringify([
-      { title: '@impl-1', owner: 'impl-1', threadIndex: null, threadId: null, status: 'working', state: 'Running' },
-      { title: '@verifier-1', owner: 'verifier-1', threadIndex: null, threadId: null, status: 'review', state: 'In review' },
-      { title: '@scout-1', owner: 'scout-1', threadIndex: null, threadId: null, status: 'idle', state: 'Stopped' },
+      { title: '@impl-1', owner: 'impl-1', owners: ['impl-1'], missing: [], threadIndex: null, threadId: null, status: 'working', state: 'Running' },
+      { title: '@verifier-1', owner: 'verifier-1', owners: ['verifier-1'], missing: [], threadIndex: null, threadId: null, status: 'review', state: 'In review' },
+      { title: '@scout-1', owner: 'scout-1', owners: ['scout-1'], missing: [], threadIndex: null, threadId: null, status: 'idle', state: 'Stopped' },
     ]),
   )
   assert.equal(
@@ -511,10 +515,10 @@ test('malformed Plan, Overview and roster values never throw and degrade cleanly
   assert.deepEqual(
     model.threads[6].tasks.map((task) => [task.title, task.owner, task.state]),
     [
-      ['String task label', null, 'Up next'],
-      ['99', null, 'Up next'],
+      ['String task label', null, 'No owner'],
+      ['99', null, 'No owner'],
       ['@impl-2', 'impl-2', 'Running'],
-      ['Bad owner type', null, 'Up next'],
+      ['Bad owner type', null, 'No owner'],
     ],
   )
   // impl-1 owned no valid task so it gets its unmentioned fallback task (null status -> Up next).
@@ -522,6 +526,8 @@ test('malformed Plan, Overview and roster values never throw and degrade cleanly
   assert.deepEqual(fallback, {
     title: '@impl-1',
     owner: 'impl-1',
+    owners: ['impl-1'],
+    missing: [],
     threadIndex: null,
     threadId: null,
     status: 'queued',

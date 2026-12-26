@@ -46,7 +46,7 @@ test('returning to foreground on an active Swarm makes one /swarms and one /swar
   assert.equal(hasHealth(paths), false, `no /health on foreground return: ${paths.join(', ')}`)
 })
 
-test('an in-flight poll at foreground return suppresses a duplicate and starts no second round', async () => {
+test('an in-flight poll at foreground return suppresses a duplicate, and all Swarms are read once behind it', async () => {
   const env = await setup({ swarms: [swarmSpec()] })
   await openPane(env)
   await setDocumentHidden(true)
@@ -74,7 +74,8 @@ test('an in-flight poll at foreground return suppresses a duplicate and starts n
     await inFlight
   })
   await settle()
-  assert.deepEqual(env.paths(), [], 'no second round starts after in-flight poll finishes')
+  // The active Swarms were on their way. They do not tell what ended meanwhile, so the whole list follows, once.
+  assert.deepEqual(env.paths().map((path) => path.split('=')[0]), ['/swarms?rev'], 'no second round starts after in-flight poll finishes')
 
   // Control: once idle, a hidden -> visible return does refresh once.
   await setDocumentHidden(true)

@@ -273,14 +273,14 @@ test('3. Colony zoom and selection survive Colony -> Mentions -> Colony and rese
     approx(zoomedR, fitR * 1.6, 0.25, 'Zoom in enlarges Colony radius')
     assert.equal(req(pane, '[data-colony-scroll]').getAttribute('data-zoomed'), 'true')
 
-    await click(req(pane, '[data-colony-cell="thread-0"]'))
+    await click(req(pane, '[data-colony-cell="job:Checkout pipeline validation"]'))
     assert.deepEqual(
       {
-        cardOpen: !absent(pane, '[data-colony-card="thread-0"]'),
-        selectedAttr: req(pane, '[data-colony-cell="thread-0"]').getAttribute('data-selected'),
+        cardOpen: !absent(pane, '[data-colony-card="job:Checkout pipeline validation"]'),
+        selectedAttr: req(pane, '[data-colony-cell="job:Checkout pipeline validation"]').getAttribute('data-selected'),
       },
       { cardOpen: true, selectedAttr: 'true' },
-      'precondition: thread-0 is selected on Colony',
+      'precondition: the first job cell is selected on Colony',
     )
 
     // Colony -> Mentions -> Colony keeps zoom and selection intact.
@@ -294,8 +294,8 @@ test('3. Colony zoom and selection survive Colony -> Mentions -> Colony and rese
       {
         zoomed: req(pane, '[data-colony-scroll]').getAttribute('data-zoomed'),
         radius: radiusOf(pane),
-        cardOpen: !absent(pane, '[data-colony-card="thread-0"]'),
-        selectedAttr: req(pane, '[data-colony-cell="thread-0"]').getAttribute('data-selected'),
+        cardOpen: !absent(pane, '[data-colony-card="job:Checkout pipeline validation"]'),
+        selectedAttr: req(pane, '[data-colony-cell="job:Checkout pipeline validation"]').getAttribute('data-selected'),
       },
       { zoomed: 'true', radius: zoomedR, cardOpen: true, selectedAttr: 'true' },
       'Colony zoom and selection survive Colony -> Mentions -> Colony',
@@ -312,7 +312,7 @@ test('3. Colony zoom and selection survive Colony -> Mentions -> Colony and rese
         zoomed: req(pane, '[data-colony-scroll]').getAttribute('data-zoomed'),
         radius: radiusOf(pane),
         cardAbsent: absent(pane, '[data-colony-card]'),
-        selectedAttr: req(pane, '[data-colony-cell="thread-0"]').getAttribute('data-selected'),
+        selectedAttr: req(pane, '[data-colony-cell="job:Checkout pipeline validation"]').getAttribute('data-selected'),
       },
       { zoomed: 'false', radius: fitR, cardAbsent: true, selectedAttr: null },
       'Swarm switch in Pane resets Colony zoom and selection',
@@ -340,8 +340,8 @@ test('3. Colony zoom and selection survive Colony -> Mentions -> Colony and rese
     const fitR = radiusOf(root)
     await click(button(root, 'Zoom in'))
     const zoomedR = radiusOf(root)
-    await click(req(root, '[data-colony-cell="thread-1"]'))
-    assert.equal(absent(root, '[data-colony-card="thread-1"]'), false)
+    await click(req(root, '[data-colony-cell="job:Payment webhook hardening"]'))
+    assert.equal(absent(root, '[data-colony-card="job:Payment webhook hardening"]'), false)
 
     await click(req(root, '[data-graph-view="mentions"]'))
     await click(req(root, '[data-graph-view="colony"]'))
@@ -349,7 +349,7 @@ test('3. Colony zoom and selection survive Colony -> Mentions -> Colony and rese
       {
         zoomed: req(root, '[data-colony-scroll]').getAttribute('data-zoomed'),
         radius: radiusOf(root),
-        cardOpen: !absent(root, '[data-colony-card="thread-1"]'),
+        cardOpen: !absent(root, '[data-colony-card="job:Payment webhook hardening"]'),
       },
       { zoomed: 'true', radius: zoomedR, cardOpen: true },
       'in-place GraphTab keeps Colony zoom and selection across view switches',
@@ -400,8 +400,8 @@ test('4. dragging an ant pans the zoomed stage via DOM styles without re-renderi
 
     // Zoom in and open a ColonyCard sibling so every Colony sibling is mounted during drag.
     await click(button(root, 'Zoom in'))
-    await click(req(root, '[data-colony-cell="thread-0"]'))
-    assert.equal(absent(root, '[data-colony-card="thread-0"]'), false, 'ColonyCard sibling is mounted')
+    await click(req(root, '[data-colony-cell="job:Checkout pipeline validation"]'))
+    assert.equal(absent(root, '[data-colony-card="job:Checkout pipeline validation"]'), false, 'ColonyCard sibling is mounted')
 
     const scroll = req(root, '[data-colony-scroll]')
     const ant = req(root, '[data-colony-ant="alpha-1"]')
@@ -490,7 +490,7 @@ test('4. dragging an ant pans the zoomed stage via DOM styles without re-renderi
     assert.deepEqual(
       {
         focusMember: host.app.store.get().focusMember,
-        cardStillOpen: !absent(root, '[data-colony-card="thread-0"]'),
+        cardStillOpen: !absent(root, '[data-colony-card="job:Checkout pipeline validation"]'),
       },
       { focusMember: null, cardStillOpen: true },
       'trailing click after ant drag is suppressed and ColonyCard stays open',

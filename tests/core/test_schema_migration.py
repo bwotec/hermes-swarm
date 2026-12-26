@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from swarm_board.core.board import MEMBER_DISPATCH_ACTION, MemberDispatch, SwarmBoard
 from swarm_board.core.db import _SCHEMA_V1_STATEMENTS, SCHEMA_VERSION, SwarmDB
@@ -120,7 +121,7 @@ class TestSchemaMigrationToV3(unittest.TestCase):
 
         snap = read_snapshot(SwarmDB(db_path), "sw_v1", tail=None, include_audit=True)
         assert snap is not None
-        self.assertEqual((SCHEMA_VERSION, SwarmDB(db_path).inspect_health().user_version), (3, 3))
+        self.assertEqual((SCHEMA_VERSION, SwarmDB(db_path).inspect_health().user_version), (10, 10))
         self.assertEqual(snap.swarm.title, "V1 Swarm")
         self.assertEqual([m.name for m in snap.members], [COORDINATOR_NAME, "impl-1"])
         self.assertEqual(
@@ -154,6 +155,35 @@ class TestSchemaMigrationToV3(unittest.TestCase):
             watcher.close()
         self.assertEqual((policy_calls, dv_after), ([], dv_before))
 
+    def test_failed_version_write_rolls_back_requested_option_and_allows_retry(self) -> None:
+        path = self.root / "v1.db"
+        _seed_v1_db(path)
+        db = SwarmDB(path, journal_policy=lambda _: None)
+        conn = db._connect()
+
+        def deny_version_write(action: int, name: str | None, value: str | None, *_: object) -> int:
+            if action == sqlite3.SQLITE_PRAGMA and name == "user_version" and value is not None:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(deny_version_write)
+        with (
+            patch.object(db, "_connect", return_value=conn),
+            self.assertRaisesRegex(sqlite3.DatabaseError, "not authorized"),
+        ):
+            db.ensure_initialized()
+
+        watcher = sqlite3.connect(path)
+        try:
+            self.assertEqual(watcher.execute("PRAGMA user_version").fetchone(), (1,))
+            columns = [row[1] for row in watcher.execute("PRAGMA table_info(member_runs)")]
+            self.assertNotIn("requested_option", columns)
+        finally:
+            watcher.close()
+        snap = read_snapshot(SwarmDB(path), "sw_v1", tail=None)
+        assert snap is not None
+        self.assertEqual([(r.subagent_id, r.requested_option) for r in snap.runs], [("sa-1", None)])
+
     def test_v2_migrates_on_first_read_preserves_rows_and_second_open_writes_nothing(self) -> None:
         db_path = self.root / "v2.db"
         self._seed_v2_db(db_path)
@@ -174,7 +204,7 @@ class TestSchemaMigrationToV3(unittest.TestCase):
 
         snap = read_snapshot(SwarmDB(db_path), "sw_v2", tail=None, include_audit=True)
         assert snap is not None
-        self.assertEqual((SCHEMA_VERSION, SwarmDB(db_path).inspect_health().user_version), (3, 3))
+        self.assertEqual((SCHEMA_VERSION, SwarmDB(db_path).inspect_health().user_version), (10, 10))
         self.assertEqual((snap.swarm.title, snap.swarm.goal), ("V2 Swarm", "v2 goal"))
         self.assertEqual([m.name for m in snap.members], [COORDINATOR_NAME, "impl-1"])
         self.assertEqual(
@@ -230,11 +260,11 @@ class TestSchemaMigrationToV3(unittest.TestCase):
             watcher.close()
         self.assertEqual((policy_calls, dv_after), ([], dv_before))
 
-    def test_version_4_file_is_refused(self) -> None:
-        db_path = self.root / "v4.db"
+    def test_version_8_file_is_refused(self) -> None:
+        db_path = self.root / "v8.db"
         conn = sqlite3.connect(str(db_path), isolation_level=None)
         try:
-            conn.execute("PRAGMA user_version = 4")
+            conn.execute("PRAGMA user_version = 11")
         finally:
             conn.close()
         with self.assertRaises(SwarmBoardError):
@@ -352,6 +382,25 @@ class TestHistoryAndRequestedOption(unittest.TestCase):
             set(),
         )
         self.assertEqual(ev_plain["enlist"], {"members": ["y"], "count": 1})
+
+    def test_reused_subagent_inherits_only_its_own_swarm_dispatch(self) -> None:
+        members = (MemberSpec("worker"),)
+        first = self.board.create_swarm(SwarmSpec("First", "l1", "c1", members=members))
+        self.board.bind_member_run(first.id, "worker", RunBinding("sa", "cs1"))
+
+        for method in ("bind", "checkin"):
+            with self.subTest(method=method):
+                swarm = self.board.create_swarm(SwarmSpec(method, method, method, members=members))
+                self.board.record_lead_child(parent_session_id=method, subagent_id="sa")
+                dispatch = MemberDispatch("worker", "sa", "del", "fast")
+                self.board.record_member_dispatches(swarm.id, (dispatch,))
+                self.assertEqual(self._run_options(first.id, "worker"), [None])
+                if method == "bind":
+                    self.board.bind_member_run(swarm.id, "worker", RunBinding("sa", "cs2"))
+                else:
+                    self.board.checkin_member(swarm.id, "worker", CheckinRequest(method, "sa", "cs3"))
+                (run,) = self.board.list_member_runs(swarm.id, member="worker")
+                self.assertEqual((run.requested_option, run.delegation_id), ("fast", "del"))
 
     def test_requested_option_update_inherit_and_missing_subagent(self) -> None:
         members = tuple(MemberSpec(n) for n in ("m1", "m2", "m3", "m4"))

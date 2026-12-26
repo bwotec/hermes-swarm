@@ -6,7 +6,7 @@ import { PLUGIN_PATH, act, cleanup, hasButton, member, openPane, settle, setup, 
 
 afterEach(cleanup)
 
-const { formatTime } = await import(new URL(`file://${PLUGIN_PATH}`).href)
+const { formatShortTime } = await import(new URL(`file://${PLUGIN_PATH}`).href)
 
 function holdHealth(env) {
   const orig = env.backend.handle
@@ -108,12 +108,12 @@ test('a stale /health answer from the old profile released after a profile switc
     } finally { await held.releaseAll(); await Promise.all(pending) }
   }))
 
-test('the Swarm list date uses pt-BR formatting under auto with hermes_language pt', () =>
+test('the Swarm list start time uses pt-BR formatting under auto with hermes_language pt', () =>
   withEnv({ language: 'auto', hermesLanguage: 'pt', swarms: [{ id: 'sw1', title: 'Ship the parser', members: [member('impl-1')] }] }, async (env) => {
     const pane = await openPane(env)
-    const updatedAt = env.backend.swarm('sw1').updated_at
-    const expected = formatTime(updatedAt, 'pt-BR')
-    assert.notEqual(expected, formatTime(updatedAt, 'en'))
-    const meta = pane.querySelector('[data-swarm-row="sw1"] [data-row-meta]')?.textContent ?? ''
-    assert.equal(meta.split(' · ').at(-1), expected)
+    const times = textOf(pane.querySelector('[data-swarm-row="sw1"] [data-row-times]'))
+    assert.equal(times, 'iniciado 05:00 · ativo 10:00')
+    assert.notEqual(times, 'started 5:00 AM · active 10:00')
+    const created = env.backend.swarm('sw1').created_at
+    assert.equal(formatShortTime(created, 1_800_000_600, 'pt-BR'), '05:00')
   }))

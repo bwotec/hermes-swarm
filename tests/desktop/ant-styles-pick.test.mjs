@@ -5,7 +5,7 @@ import { afterEach, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import {
-  PLUGIN_PATH, React, act, button, cleanup, click, fakeGateway, member, memberRow, mount, openPane, run, setup,
+  PLUGIN_PATH, React, act, antOf, button, cleanup, click, fakeGateway, member, memberRow, mount, openPane, run, setup,
 } from './harness.mjs'
 
 afterEach(cleanup)
@@ -147,7 +147,7 @@ test('Lead stays data-ant="queen" in style A across sw1-sw7 and across every pos
       await click(pane.querySelector(`[data-swarm-row="${id}"]`))
       await env.tick()
       await click(button(pane, 'Members'))
-      const lead = memberRow(pane, 'coordinator')?.querySelector('[data-ant]')
+      const lead = antOf(pane, 'coordinator')
       assert.equal(lead !== null, true, `${id}: Lead ant on Members`)
       assert.deepEqual([lead.getAttribute('data-ant'), lead.getAttribute('data-ant-style')], ['queen', 'A'], id)
       await click(button(pane, 'Swarms'))

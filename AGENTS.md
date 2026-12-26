@@ -2,7 +2,7 @@
 
 ## Product
 
-Swarm (`swarm-board`) is a native Hermes Agent plugin (`manifest_version: 2`) that adds a durable coordination board (`@mentions`, cursors, structured plan, run lineage), deterministic stall/overview projection, and a read-only Desktop pane on top of native `delegate_task` — while keeping `delegation.backend` (such as `advanced-delegation` / `model_map`) completely untouched.
+Swarm (`swarm-board`) is a native Hermes Agent plugin (`manifest_version: 2`) that adds a durable coordination board (`@mentions`, cursors, structured plan, run lineage), deterministic stall/overview projection, and a Desktop pane (read-only except for the Decisions tab) on top of native `delegate_task` — while keeping `delegation.backend` (such as `advanced-delegation` / `model_map`) completely untouched.
 
 Canonical vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md) and permanent architectural records live in [`docs/adr/`](docs/adr/).
 

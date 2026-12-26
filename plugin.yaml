@@ -1,10 +1,11 @@
 manifest_version: 2
 name: swarm-board
-version: "1.0.0-beta.1"
+version: "1.0.0-beta.2"
 description: >-
   Coordinated agent swarms on top of native delegate_task: durable board with
-  @mentions, cursors, deterministic stall/overview projection, and a read-only
-  Desktop pane. Keeps delegation.backend (model_map) untouched.
+  @mentions, cursors, deterministic stall/overview projection, and a Desktop
+  pane (read-only except for the Decisions tab). Keeps delegation.backend
+  (model_map) untouched.
 author: Bruno Oliveira (bwoliveira)
 license: MIT
 homepage: https://github.com/bwotec/hermes-swarm
@@ -12,7 +13,9 @@ kind: standalone
 platforms: [linux, macos]
 requires_hermes: ">=1.0.0"
 provides_tools: [swarm_admin, swarm_post, swarm_read]
-provides_hooks: [subagent_start, subagent_stop, post_tool_call, pre_llm_call, pre_api_request, transform_llm_output]
+provides_hooks: [pre_tool_call, subagent_start, subagent_stop, on_tool_start, post_tool_call, pre_llm_call, pre_api_request, post_api_request, api_request_error, on_session_end, on_human_input_request, on_human_input_resolved, transform_llm_output]
+# llm_request comes only while a Member works (ADR 0013), pre_auxiliary_call only during a call for advice
+# (ADR 0015): validate compares these lists with register(ctx).
 provides_middleware: [tool_request]
 requires_env: []
 python_dependencies: []
@@ -33,7 +36,7 @@ config_schema:
     label: Closed Swarm retention (days)
   max_live_members:
     type: int
-    default: 8
+    default: 20
     label: Max live Members per Swarm
   member_models:
     type: str
@@ -41,3 +44,34 @@ config_schema:
     default: auto
     label: Member models
     description: "Which model Swarm Members run on. The coordinator is always this chat, on its own model. auto (default): follows the delegation backend; with model routes on, fits each Member to a configured route, falling back to the default route; otherwise uses the subagent configuration. subagents: the subagent configuration; with model routes on, that is the default route. main: the main model; with model routes on, Members run on the route that carries the main model, at that route's effort. routes: the best model route for each Member's kind of work (needs model routes)."
+  show_last_action:
+    type: bool
+    default: true
+    label: Record the last action
+    description: "On by default. Shows the kind and start time of a running tool or the last one that ended. Off stops recording categories, not activity times. The next recorded activity clears the previous category."
+  show_work_links:
+    type: bool
+    default: true
+    label: Show work links
+    description: "On by default, the plugin's API names the issues, pull requests and commits each Member worked on, and the tab Members shows them as links. The visible Members list or an authenticated dashboard client can request GitHub details through the service’s gh login, including private titles it can read. Only repository names, issue and pull request numbers, and commit IDs go to GitHub. Off disables links and lookups."
+  call_notice:
+    type: bool
+    default: true
+    label: Tell a working Member that a post calls it
+    description: "On by default. A working Member may get a reminder in its next request: up to five lines with unread post numbers per Run and one hint after a second command timeout. Each line costs tokens. Other conversations are not changed. Off stops new lines."
+  work_pictures:
+    type: bool
+    default: true
+    label: Pictures of the work
+    description: "On by default. A Member can attach one picture with a caption to a post, and the Overview shows the four newest of the Swarm. They are stored in the plugin's database until newer ones replace them or the Swarm closes, and they go to your pane and nowhere else. A picture can show private data, so the Member is told to crop it first. Off: an attached picture is refused, and none is shown."
+  division:
+    type: str
+    choices: [lanes, checkers, "off"]
+    default: lanes
+    label: Producers start their own checkers
+    description: "On by default, as lanes. checkers: a producer starts the verifiers and scouts whose brief names it, repairs what they reject, and the coordinator gets one result for the whole group. The plugin writes the text of those calls, so a producer cannot steer the check of its own work. It needs delegation.max_spawn_depth of 2 or more. lanes: the same, and with many subagents at once a sub-coordinator joins, which is one more agent: the coordinator starts only that one and gets one report. Lane size says from how many on. It needs delegation.max_spawn_depth of 3 or more. Where Hermes allows less, a Swarm works with what it allows, and hermes swarm-board doctor says so. off: the coordinator starts everybody. A Swarm keeps the form that it began with. Turned off while one runs, new checkers go to the coordinator, and those that a producer already leads stay with it."
+  lane_size:
+    type: int
+    default: 8
+    label: Lane size (subagents)
+    description: "8 by default, at least 2. With lanes, a sub-coordinator joins when a call brings the Swarm to this many subagents at work: enlisted and not started yet, or running. The call must bring two or more producers with their checkers. It is also how many subagents one sub-coordinator should lead, the producers and their checkers together. That is an aim and never a refusal: two pieces of work can be more. It counts from the next call that adds Members."

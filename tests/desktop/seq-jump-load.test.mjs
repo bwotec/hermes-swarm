@@ -10,7 +10,7 @@ import {
 
 afterEach(teardown)
 
-const retryCount = (pane) => buttons(pane).filter((b) => textOf(b) === 'Retry').length
+const retryCount = (pane) => buttons(pane).filter((b) => /\bRetry$/.test(textOf(b))).length
 
 test('loaded history costs 0 requests (#12 of 500), while unloaded older posts page with decreasing before_seq and limit=100', async () => {
   const members500 = [member('coordinator', { role: 'coordinator' }), member('impl-1', { last_post_seq: 12 })]

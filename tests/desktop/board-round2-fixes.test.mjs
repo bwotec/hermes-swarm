@@ -17,6 +17,7 @@ import {
   setup,
   textOf,
   type,
+  readMarkKey,
 } from './harness.mjs'
 
 afterEach(cleanup)
@@ -272,7 +273,7 @@ test('unread rows use a fainter tint than focused rows and focused overrides unr
       { author: 'impl-1', text: 'three' },
       { author: 'verifier', text: 'see #3' },
     ],
-    { beforeBoard: (env) => env.ctx.storage.set('readMark.sw1', 2) },
+    { beforeBoard: (env) => env.ctx.storage.set(readMarkKey(), 2) },
   )
 
   for (const seq of [1, 2]) {
@@ -361,8 +362,8 @@ test('loadEarlierPage selection-epoch guard rejects stale A page after A -> B ->
 
   const initial = shownSeqs(pane)
   assert.equal(initial.length, 200)
-  assert.equal(initial[0], 51)
-  assert.equal(initial.at(-1), 250)
+  assert.equal(initial[0], 250)
+  assert.equal(initial.at(-1), 51)
   assert.deepEqual(app.store.get().history?.ranges, [[51, 250]])
 
   const held = holdMessages(env, (p) => p.startsWith('/swarms/sw-a/messages'))
@@ -379,8 +380,8 @@ test('loadEarlierPage selection-epoch guard rejects stale A page after A -> B ->
 
   const returned = shownSeqs(pane)
   assert.equal(returned.length, 200)
-  assert.equal(returned[0], 51)
-  assert.equal(returned.at(-1), 250)
+  assert.equal(returned[0], 250)
+  assert.equal(returned.at(-1), 51)
   assert.deepEqual(app.store.get().history?.ranges, [[51, 250]])
   assert.equal(hasButton(pane, 'Load earlier'), true)
 
@@ -389,8 +390,8 @@ test('loadEarlierPage selection-epoch guard rejects stale A page after A -> B ->
 
   const afterRelease = shownSeqs(pane)
   assert.equal(afterRelease.length, 200)
-  assert.equal(afterRelease[0], 51)
-  assert.equal(afterRelease.at(-1), 250)
+  assert.equal(afterRelease[0], 250)
+  assert.equal(afterRelease.at(-1), 51)
   assert.deepEqual(app.store.get().history?.ranges, [[51, 250]])
   assert.equal(hasButton(pane, 'Load earlier'), true)
 })

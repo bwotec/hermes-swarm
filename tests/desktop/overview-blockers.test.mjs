@@ -15,6 +15,7 @@ import {
   openPane,
   setup,
   textOf,
+  readMarkKey,
 } from './harness.mjs'
 
 const { READ_MARK_DELAY_MS } = await import(pathToFileURL(PLUGIN_PATH).href)
@@ -608,7 +609,7 @@ for (const [language, c] of LOCALES) {
       },
       { language },
       async ({ env, pane }) => {
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
 
         const chips = readWaitChips(pane)
         assert.equal(chips.present, true, 'chips rendered')
@@ -647,7 +648,7 @@ for (const [language, c] of LOCALES) {
         assert.equal(focusedPost.getAttribute('data-focused'), 'true', 'post #7 marked data-focused')
 
         await env.advance(READ_MARK_DELAY_MS + 250)
-        assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, 'saved read mark stays 1 past READ_MARK_DELAY_MS')
+        assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, 'saved read mark stays 1 past READ_MARK_DELAY_MS')
 
         // Return to Overview and verify non-positive / non-integer evidence_seq values also stay a non-button span.
         await click(button(pane, c.overview))

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 
 import { PLUGIN_PATH, act, button, cleanup, click, fakeFeedLayout, member, openPane, scrollFeed, settle, setup, textOf } from './harness.mjs'
 
-export const { READ_MARK_DELAY_MS, postSegments } = await import(pathToFileURL(PLUGIN_PATH).href)
+export const { READ_MARK_DELAY_MS } = await import(pathToFileURL(PLUGIN_PATH).href)
 
 export const ROSTER = [
   member('coordinator', { role: 'coordinator' }),

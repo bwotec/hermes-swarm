@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { absent, click, member, memberRow, scrollFeed, settle, type } from './harness.mjs'
+import { absent, click, member, memberRow, readMarkKey, scrollFeed, settle, type } from './harness.mjs'
 import { READ_MARK_DELAY_MS, httpErr, jumpNotice, makePosts, onTeardown, openBoard, openSwarm, readerScrollFeed, req, teardown } from './seq-jump.mjs'
 
 const trackedEnvs = []
@@ -36,11 +36,11 @@ function markFixture() {
 test('jumps to #9 and #10 from Board, Members, Replay caption, and Stall pill keep mark 1 and divider, until scroll or Latest', async () => {
   const { env, pane } = await openSwarm(markFixture(), { layout: { clientHeight: 300, postHeight: 100 } })
   trackedEnvs.push(env)
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
 
   const checkHeld = async (label) => {
     await env.advance(2 * READ_MARK_DELAY_MS)
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, `${label}: mark stays 1`)
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, `${label}: mark stays 1`)
     assert.equal(absent(pane, '[data-unread-divider]'), false, `${label}: unread divider stays`)
   }
 
@@ -69,20 +69,20 @@ test('jumps to #9 and #10 from Board, Members, Replay caption, and Stall pill ke
   await click(req(pane, '[data-stall-pill]'))
   await checkHeld('Stall pill #10')
 
-  await readerScrollFeed(pane, 0)
   await readerScrollFeed(pane, 10_000)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, 'mark waits for dwell after returning to bottom')
+  await readerScrollFeed(pane, 0)
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, 'mark waits for dwell after returning to the newest edge')
   await env.advance(READ_MARK_DELAY_MS)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 10, 'scroll up then back to bottom advances mark')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 10, 'scroll away then back to the top advances mark')
 
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
   await click(req(pane, '[data-tab="members"]'))
   await click(req(memberRow(pane, 'impl-1'), '[data-member-control="last-post"]'))
   await checkHeld('before Latest')
-  assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides at end while held')
+  assert.equal(absent(pane, '[data-jump-latest]'), false, 'floating Latest stays visible away from the newest edge while held')
   await click(req(pane, '[data-board-resume]'))
   await env.advance(READ_MARK_DELAY_MS)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 10, 'Latest advances mark after dwell')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 10, 'Latest advances mark after dwell')
 })
 
 test('failed and missing jumps from Members leave visit mark at 1', async () => {
@@ -93,13 +93,13 @@ test('failed and missing jumps from Members leave visit mark at 1', async () => 
     const members = [member('coordinator', { role: 'coordinator' }), member('impl-1', { last_post_seq: target })]
     const { env, pane } = await openSwarm({ members, posts: makePosts(count) }, { layout: { clientHeight: 300, postHeight: 100, fast: true } })
     trackedEnvs.push(env)
-    env.ctx.storage.set('readMark.sw1', 1)
+    env.ctx.storage.set(readMarkKey(), 1)
     await click(req(pane, '[data-tab="members"]'))
     if (fail) env.backend.failNext = httpErr(503, 'db_unavailable')
     await click(req(memberRow(pane, 'impl-1'), '[data-member-control="last-post"]'))
     assert.equal(jumpNotice(pane).text, expectedText, `${label}: notice shown`)
     await env.advance(2 * READ_MARK_DELAY_MS)
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, `${label}: mark stays 1`)
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, `${label}: mark stays 1`)
     if (!fail) assert.equal(absent(pane, '[data-unread-divider]'), false, `${label}: divider stays`)
     await teardown()
   }

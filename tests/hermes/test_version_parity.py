@@ -11,7 +11,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_PLUGIN_KEY = "swarm-board"
-EXPECTED_VERSION = "1.0.0-beta.1"
+EXPECTED_VERSION = "1.0.0-beta.2"
 EXPECTED_HOMEPAGE = "https://github.com/bwotec/hermes-swarm"
 
 

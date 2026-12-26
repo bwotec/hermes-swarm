@@ -18,6 +18,7 @@ from swarm_board.core.models import (
     PostResult,
     ReadQuery,
     SwarmSpec,
+    ValidationError,
 )
 from swarm_board.core.projection import opening_marker
 from swarm_board.core.verdicts import REJECT_CAP, UNKEYED, is_verdict, parse_rejects, tally_rejects
@@ -366,8 +367,16 @@ class TestRejectCapOnTheBoard(unittest.TestCase):
         self.assertEqual((len(self.system_posts()), self.head()), (1, fourth.message.seq))
 
     def test_a_reject_of_a_handle_unknown_when_posted_never_counts_after_it_is_enlisted(self) -> None:
-        early = self.post("rev-1", _post("REJECT @impl-3 ac-1."))
-        self.assertEqual((early.unknown_mentions, early.reject_rounds), (("impl-3",), ()))
+        with self.assertRaisesRegex(ValidationError, "@impl-3$"):
+            self.post("rev-1", _post("REJECT @impl-3 ac-1."))
+        early = self.post("rev-1", _post("REJECT `@impl-3` ac-1.")).message
+        self.board.db.write_transaction(  # as a version that did not refuse unknown names stored it
+            lambda conn: conn.execute(
+                "UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = ?",
+                (_post("REJECT @impl-3 ac-1."), self.sid, early.seq),
+            )
+        )
+        self.assertEqual(self.board.reject_rounds(self.sid), ())
         self.board.enlist_members(self.sid, (MemberSpec(name="impl-3", role="worker"),))
         self.assertEqual(self.board.reject_rounds(self.sid), ())
         seqs = [self.post("rev-1", _post("REJECT @impl-3 ac-1.")).message.seq for _ in range(2)]
@@ -394,7 +403,7 @@ class TestRejectCapOnTheBoard(unittest.TestCase):
         rounds = [(r.producer, r.key, r.seqs) for r in self.board.reject_rounds(self.sid) if r.capped]
         self.assertEqual(rounds, [(producer, key, seqs)])
         (notice,) = self.system_posts()
-        self.assertIn(f"{producer} has 3 REJECT verdicts on `{key}`", notice.text)
+        self.assertIn(f"{producer} has 3 rejected deliveries on `{key}`", notice.text)
 
     def test_probe_a_verdicts_separated_by_a_comma_count_nothing_and_one_per_line_counts_each(self) -> None:
         for n in (1, 2, 3):
@@ -426,12 +435,12 @@ class TestRejectCapOnTheBoard(unittest.TestCase):
         self.post("rev-1", _post("See ``a`b``.", "REJECT @impl-2 ac-9 (#3).", "not exercised: `pytest`."))
         self.assert_one_cap("impl-2", "ac-9", (1, 2, 4))
 
-    def test_a_line_the_mention_parser_reads_as_code_counts_for_a_member_resolved_before(self) -> None:
+    def test_a_verdict_line_after_a_closed_longer_fence_also_calls_its_member(self) -> None:
         for _ in range(2):
             self.post("rev-1", _post("REJECT @impl-2 ac-9."))
         quoted = ("Example:", "````", "```", "````", "REJECT @impl-2 ac-9.", "```", "x", "```")
         third = self.post("rev-1", _post(*quoted))
-        self.assertEqual(third.message.mentions, ("coordinator",))
+        self.assertEqual(third.message.mentions, ("coordinator", "impl-2"))
         self.assertEqual([r.seqs for r in third.reject_rounds], [(1, 2, 3)])
         self.assert_one_cap("impl-2", "ac-9", (1, 2, 3))
 

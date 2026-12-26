@@ -140,6 +140,7 @@ class TestMemberModelsRecordFirst(HookTestCase):
         events = self._dispatch_events(sid)
         self.assertEqual(events["impl-1"]["option"], FOUR_BYTE_OPTION)
         self.assertEqual(events["impl-1"]["subagent_id"], "sa-impl")
+        self.assertEqual(events["impl-1"]["delegation_id"], "deleg_short")
         self.spawn("sa-impl", "cs-impl", goal="Paraphrased brief.")
         checked = self.checkin("impl-1", "sa-impl", "cs-impl", swarm_id=sid)
         self.assertTrue(checked["ok"], checked)

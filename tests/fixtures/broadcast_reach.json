@@ -1,0 +1,44 @@
+[
+  {
+    "case": "after the enlist",
+    "joined": 20,
+    "retired": null,
+    "at": 30,
+    "reached": true
+  },
+  {
+    "case": "before the enlist",
+    "joined": 20,
+    "retired": null,
+    "at": 10,
+    "reached": false
+  },
+  {
+    "case": "the second of the enlist",
+    "joined": 20,
+    "retired": null,
+    "at": 20,
+    "reached": true
+  },
+  {
+    "case": "before the retirement",
+    "joined": 20,
+    "retired": 40,
+    "at": 30,
+    "reached": true
+  },
+  {
+    "case": "the second of the retirement",
+    "joined": 20,
+    "retired": 40,
+    "at": 40,
+    "reached": false
+  },
+  {
+    "case": "after the retirement",
+    "joined": 20,
+    "retired": 40,
+    "at": 50,
+    "reached": false
+  }
+]

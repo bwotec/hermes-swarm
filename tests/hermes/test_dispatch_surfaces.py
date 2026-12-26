@@ -43,8 +43,9 @@ class TestDispatchSurfaces(HookTestCase):
         return cursor.last_read_seq
 
     def test_not_dispatched_summary_alone_is_stable_and_read_only(self) -> None:
-        sid = self.start_named("m1", "m2")
-        self.core().record_member_dispatches(sid, (MemberDispatch("m1", None, "d-1"),))
+        sid = self.start_named("mm1", "mm2")
+        self.core().record_member_dispatches(sid, (MemberDispatch("mm1", None, "d-1"),))
+        self.pre_llm_context()  # the begin of a turn is written once; the summary itself writes nothing
         before = self.dump()
         first = self.pre_llm_context()
         second = self.pre_llm_context()
@@ -55,25 +56,26 @@ class TestDispatchSurfaces(HookTestCase):
             first.splitlines(),
             [
                 f"[swarm-board] Swarm {sid} needs you:",
-                "- Not dispatched (no subagent came back): @m1. "
+                "- Not dispatched (no subagent came back): @mm1. "
                 "Send the task again with its marker, or retire the Member.",
             ],
         )
 
     def test_not_dispatched_stall_uses_specific_why_and_next_step(self) -> None:
-        sid = self.start_named("m1")
-        self.core().record_member_dispatches(sid, (MemberDispatch("m1", None, "d-1"),))
+        sid = self.start_named("mm1")
+        self.core().record_member_dispatches(sid, (MemberDispatch("mm1", None, "d-1"),))
         self.ctx.clock.advance(10 * 60)
-        before = self.dump()
         first = self.pre_llm_context()
+        after_first = self.dump()
+        self.assertEqual(sum("lead_turn" in line for line in after_first), 1, "one Lead turn recorded")
         self.assertEqual(self.pre_llm_context(), first)
-        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.dump(), after_first)
         self.assertEqual(self.lead_cursor(sid), 0)
         self.assertEqual(
             first.splitlines(),
             [
                 f"[swarm-board] Swarm {sid} needs you:",
-                "- Not dispatched (no subagent came back): @m1. "
+                "- Not dispatched (no subagent came back): @mm1. "
                 "Send the task again with its marker, or retire the Member.",
                 "- Stall: unfinished work, no Member running, no Board post or Run end for 10 min.",
                 "- Why: not_dispatched; next: Send the task again with its marker, or retire the Member.",
@@ -81,39 +83,40 @@ class TestDispatchSurfaces(HookTestCase):
         )
 
     def test_not_dispatched_summary_caps_at_five_names_and_shows_overflow(self) -> None:
-        five = ("m1", "m2", "m3", "m4", "m5")
+        five = ("mm1", "mm2", "mm3", "mm4", "mm5")
         sid = self.start_named(*five)
         self.core().record_member_dispatches(sid, [MemberDispatch(m, None) for m in five])
+        self.pre_llm_context()  # the begin of a turn is written once; the summary itself writes nothing
         before5 = self.dump()
         text5 = self.pre_llm_context()
         self.assertEqual(self.pre_llm_context(), text5)
         self.assertEqual(self.dump(), before5)
         self.assertEqual(self.lead_cursor(sid), 0)
         self.assertIn(
-            "- Not dispatched (no subagent came back): @m1, @m2, @m3, @m4, @m5. "
+            "- Not dispatched (no subagent came back): @mm1, @mm2, @mm3, @mm4, @mm5. "
             "Send the task again with its marker, or retire the Member.",
             text5.splitlines(),
         )
 
-        self.enlist("m6", "m7")
-        self.core().record_member_dispatches(sid, [MemberDispatch("m6", None), MemberDispatch("m7", None)])
+        self.enlist("mm6", "mm7")
+        self.core().record_member_dispatches(sid, [MemberDispatch("mm6", None), MemberDispatch("mm7", None)])
         before7 = self.dump()
         text7 = self.pre_llm_context()
         self.assertEqual(self.pre_llm_context(), text7)
         self.assertEqual(self.dump(), before7)
         self.assertEqual(self.lead_cursor(sid), 0)
         self.assertIn(
-            "- Not dispatched (no subagent came back): @m1, @m2, @m3, @m4, @m5 (+2 more). "
+            "- Not dispatched (no subagent came back): @mm1, @mm2, @mm3, @mm4, @mm5 (+2 more). "
             "Send the task again with its marker, or retire the Member.",
             text7.splitlines(),
         )
 
     def test_not_dispatched_line_sits_between_unread_and_stall(self) -> None:
-        sid = self.start_named("m1", "m2")
-        self.spawn("sa-1", "cs-1", goal=f"[swarm:{sid} member:m1] Work.")
+        sid = self.start_named("mm1", "mm2")
+        self.spawn("sa-1", "cs-1", goal=f"[swarm:{sid} member:mm1] Work.")
         self.post("@coordinator ready?", "sa-1", "cs-1")
         self.core().finish_member_run("cs-1")
-        self.core().record_member_dispatches(sid, (MemberDispatch("m2", None),))
+        self.core().record_member_dispatches(sid, (MemberDispatch("mm2", None),))
         self.ctx.clock.advance(10 * 60)
         lines = self.pre_llm_context().splitlines()
         unread_idx = next(i for i, line in enumerate(lines) if "unread @coordinator" in line)

@@ -12,7 +12,7 @@ const shownSeqs = (pane) => [...pane.querySelectorAll('[data-seq]')].map((n) => 
 const messagesCalls = (env) => env.paths().filter((p) => p.includes('/messages'))
 const bottom = (feed) => feed.scrollHeight - feed.clientHeight
 const pill = (pane) => textOf(el(pane, '[data-jump-latest]'))
-const isContiguous = (seqs) => seqs.every((s, i) => i === 0 || s === seqs[i - 1] + 1)
+const isContiguous = (seqs) => [...seqs].sort((a, b) => a - b).every((s, i, list) => i === 0 || s === list[i - 1] + 1)
 const offsetInFeed = (pane, seq) =>
   el(pane, `[data-seq="${seq}"]`).getBoundingClientRect().top - el(pane, '[data-board-feed]').getBoundingClientRect().top
 
@@ -57,12 +57,12 @@ function spyFormatTime() {
 test('2,000-post Board stays at <= 200 rows across open, full history, Load earlier, arrival, jump, chips, and search', async () => {
   const { env, pane } = await openBoard(twoThousandPosts())
   let seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1801, 2000])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 2000, 1801])
 
   await click(el(pane, '[data-board-filter-toggle]'))
   await click(el(pane, '[data-board-resume-history]'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1801, 2000])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 2000, 1801])
   assert.match(textOf(el(pane, '[data-member-chip="coordinator"]')), /coordinator\s+1001/)
   assert.match(textOf(el(pane, '[data-member-chip="impl-1"]')), /impl-1\s+997/)
   assert.match(textOf(el(pane, '[data-member-chip="verifier"]')), /verifier\s+2/)
@@ -70,23 +70,23 @@ test('2,000-post Board stays at <= 200 rows across open, full history, Load earl
   env.clearCalls()
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 1701, 1900, 0])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 1900, 1701, 0])
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 1601, 1800, 0])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 1800, 1601, 0])
 
   await click(el(pane, '[data-jump-latest]'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1801, 2000])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 2000, 1801])
 
   env.backend.addPost('sw1', { author: 'impl-1', text: 'live 2001 see #500' })
   await env.tick()
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1802, 2001])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 2001, 1802])
 
   await click(button(el(pane, '[data-seq="2001"]'), '#500'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, isContiguous(seqs), seqs[0] < 500, seqs.at(-1) > 500], [200, true, true, true])
+  assert.deepEqual([seqs.length, isContiguous(seqs), seqs[0] > 500, seqs.at(-1) < 500], [200, true, true, true])
   assert.equal(el(pane, '[data-seq="500"]').getAttribute('data-focused'), 'true')
 
   const search = el(pane, '[data-board-search]')
@@ -94,7 +94,7 @@ test('2,000-post Board stays at <= 200 rows across open, full history, Load earl
   assert.deepEqual(shownSeqs(pane), [12])
   await type(search, '')
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1802, 2001])
+  assert.deepEqual([seqs.length, seqs.includes(500)], [200, true], 'clearing the search returns to the reading post')
 })
 
 test('2,000-post Board renders only 1 row per arrival with Follow at end and slightly above it', async () => {
@@ -109,15 +109,15 @@ test('2,000-post Board renders only 1 row per arrival with Follow at end and sli
     await env.tick()
     assert.equal(spy.count(), 1, 'arrival at end renders only the 1 new row')
     let seqs = shownSeqs(pane)
-    assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1802, 2001])
+    assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 2001, 1802])
 
     fakeFeedLayout({ clientHeight: 300, postHeight: 100, fast: true })
-    await scrollFeed(pane, bottom(feed))
+    await scrollFeed(pane, 0)
     spy.reset()
     env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival pinned at end' })
     await env.tick()
     seqs = shownSeqs(pane)
-    assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), feed.scrollTop], [200, 1803, 2002, bottom(feed)])
+    assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), feed.scrollTop], [200, 2002, 1803, 0])
     assert.equal(spy.count(), 1, 'pinned arrival renders only the 1 new row')
 
     await env.tick()
@@ -129,7 +129,7 @@ test('2,000-post Board renders only 1 row per arrival with Follow at end and sli
     env.backend.addPost('sw1', { author: 'verifier', text: 'arrival while slightly above end' })
     await env.tick()
     seqs = shownSeqs(pane)
-    assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 1804, 2003])
+    assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 2003, 1804])
     assert.deepEqual([offsetInFeed(pane, 1995), pill(pane)], [20, 'Latest · 1 new'])
     assert.equal(spy.count(), 1, 'arrival slightly above end renders only the 1 new row')
   } finally {
@@ -144,17 +144,17 @@ test('filtered window holds at most 200 matching posts and ends at newest after 
   await click(el(pane, '[data-board-filter-toggle]'))
 
   await setScopeFrom(pane, 'impl-1')
-  assert.deepEqual(shownSeqs(pane), implSeqs.slice(-200))
+  assert.deepEqual(shownSeqs(pane), implSeqs.slice(-200).reverse())
 
   await click(button(pane, 'Load earlier'))
-  assert.deepEqual(shownSeqs(pane), implSeqs.slice(0, 200))
+  assert.deepEqual(shownSeqs(pane), implSeqs.slice(0, 200).reverse())
 
   await click(el(pane, '[data-board-follow]'))
   await click(el(pane, '[data-board-follow]'))
-  assert.deepEqual(shownSeqs(pane), implSeqs.slice(-200))
+  assert.deepEqual(shownSeqs(pane), implSeqs.slice(-200).reverse())
   assert.equal(absent(pane, '[data-jump-latest]'), true)
 
   await clearScopeByChip(pane, 'impl-1')
   const seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 151, 350])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 350, 151])
 })

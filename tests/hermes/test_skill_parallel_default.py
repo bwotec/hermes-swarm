@@ -41,23 +41,30 @@ class TestCoordinatorSizesByDeliverables(_SkillCase):
             "- Every Member has a real output.",
             "No narrator, no monitor seat, no reviewer waiting with nothing to prepare.",
             "Never pad the roster.",
-            "- Keep one worker when splitting would duplicate more work than it saves.",
+            "- Keep one worker when splitting duplicates effort. You may answer a lookup, "
+            "integrate or make a small coupled change faster yourself in unowned files.",
+            "- Delegate substantial research, builds and fixes, including new requests. Honor "
+            "explicit roles and independent checks.",
             "- Plan about one checker per two to four producers, then adjust by risk and coupling, "
             "not headcount.",
             "A risky task keeps an independent check even with one writer.",
         )
 
     def test_size_dispatches_every_ready_producer_in_one_wave(self) -> None:
-        body = self.section("## Size the Waves")
         self.has_sentences(
-            body,
-            "- One Wave for everything that is ready: dispatch every ready producer in the same "
-            "`delegate_task` call, longest work first.",
-            "Publish shared interfaces once on the Board before dispatch: signatures, one example and "
-            "the error behavior.",
-            "A consumer starts from the published interface and waits only for integration tests, "
-            "not to begin writing.",
-            "Name one runnable smoke target and the Member who owns it.",
+            self.section("## Size the Waves"),
+            "- A **Wave** is one `delegate_task` call. Start the critical path first. Dispatch "
+            "every ready producer in one Wave, longest work first. Name one runnable smoke target "
+            "and the Member who owns it.",
+        )
+
+        self.has_sentences(
+            self.section("## Start: one call, then one dispatch"),
+            "4. Every Member needs a `brief`. Publish one keyed interface on the Board before "
+            "dispatch: signatures, limits, shared example fixture, operation order, errors and "
+            "owner. Number long parts and cite them all.",
+            "   - A consumer starts from the published interface and waits only for integration "
+            "tests, not to begin writing.",
         )
 
     def test_size_keeps_research_rules_and_drops_the_one_worker_default(self) -> None:
@@ -80,111 +87,157 @@ class TestCoordinatorShortPathToFirstDispatch(_SkillCase):
     skill = "coordinator"
 
     def test_start_limits_orientation_and_reads_named_procedure_files(self) -> None:
-        body = self.section("## Start: one call, then one dispatch")
-        intro = body.split("\n1. ", 1)[0]
         self.has_sentences(
-            intro,
-            "Limit orientation to the task, the layout and the interfaces.",
-            "Do not solve the task before dispatch; move exhaustive probing into the active lanes.",
-            "When the goal names a constraints or procedure file, read it and every input it lists "
-            "before `start`, and copy its roster and stage order.",
+            self.section("## Before you start"),
+            "- Limit orientation to the task, the layout and the interfaces. Leave exhaustive "
+            "probes to Members. Do not solve the task before dispatch.",
+            "- When the goal names a constraints or procedure file, read it and every input it "
+            "lists before `start`, and copy its roster and stage order.",
+            "- Check paths, prerequisites, tools and tests in this checkout and runtime before "
+            "naming them. Try safe commands. Have Members confirm their own tools.",
         )
 
     def test_operator_decisions_need_no_plan_approval_round(self) -> None:
-        body = self.section("## Talking to the operator")
         self.has_sentences(
-            body,
-            "- **Decisions.** An explicit `/swarm <goal>`, or this skill invoked with a goal, authorizes "
+            self.section("## When invoked"),
+            "- An explicit `/swarm <goal>`, or this skill invoked with a goal, authorizes "
             "reversible work: no plan approval round.",
-            "Ask only for a real scope, permission or correctness blocker, once, with options and a "
-            "recommendation, while independent authorized work continues.",
         )
-        self.assertNotIn("Ask once with options and recommendation", body)
+
+        self.has_sentences(
+            self.section("## While the Swarm runs"),
+            "- Answer checkpoint ambiguities now. Ask once for real scope, permission or "
+            "correctness blockers. Show proof, impact on existing work, options and a "
+            "recommendation. Report verified parts and gaps separately. Leave unresolved choices "
+            "open unless the operator stops.",
+            "- Never wait for an answer. Continue independent authorized work or end your turn. "
+            "Read `[answer]` and the full note and choice in `status`. Act once per Decision id. "
+            "For `discard` do nothing. Set `guard` for guarded actions. Consent never replaces "
+            "approval.",
+        )
+
+        self.assertNotIn("Ask once with options and recommendation", self.text)
 
     def test_kickoff_keeps_the_directive_out_of_the_dispatch_status_line(self) -> None:
-        body = self.section("## Talking to the operator")
-        kickoff = next((line for line in body.splitlines() if "**Kickoff.**" in line), "")
-        self.has_sentences(kickoff, DIRECTIVE_TURN)
-
-
-class TestCoordinatorRoutesAndBriefRules(_SkillCase):
-    skill = "coordinator"
+        self.has_sentences(
+            self.section("## Start: one call, then one dispatch"),
+            "   - **Kickoff.** State the goal. Put the `directive` line unchanged on its own line "
+            "in exactly two replies: your first reply after `start`, before dispatching or "
+            "waiting on Members, and the closing summary after `close`.",
+            "   - Never put it in progress replies, even in the same turn\u2019s status line after "
+            "dispatch. With the pane enabled, Hermes Desktop shows the link `Open the Swarm "
+            "UI`.",
+        )
 
     def test_step1_uses_the_mechanical_slice_route_freely(self) -> None:
         body = self.section("## Start: one call, then one dispatch")
-        step1 = body.split("\n1. ", 1)[1].split("\n2. ", 1)[0]
+        step1 = body.split("1. ", 1)[1].split("\n2. ", 1)[0]
         self.has_sentences(
             step1,
-            "When a configured route is described as meant for many parallel mechanical or read-only "
-            "slices, use it freely for those slices.",
-            "Slices that write code stay on the route described for code.",
+            "If a configured route is for many parallel mechanical or read-only slices, use it freely "
+            "for them.",
+            "Keep code on the route described for code.",
         )
 
     def test_step4_carries_the_brief_rules(self) -> None:
-        body = self.section("## Start: one call, then one dispatch")
-        step4 = body.split("\n4. ", 1)[1].split("\n5. ", 1)[0]
         self.has_sentences(
-            step4,
-            "   Brief rules:",
-            "   - Scope limits in a brief come only from the operator's text.",
-            "Where the contract is silent, take the widest reading its words allow and record it as a "
-            "decision.",
-            "Never extend a restriction to neighbors the contract does not name.",
-            "   - State a cause in a brief only after running it; otherwise describe the required behavior.",
-            "   - Require write-ups to state results for what was run, with the command, instead of "
-            "universal claims.",
-            "   - Tests run as their own command, and the commit happens only after they pass.",
-            "   - Paste each Member's own envelope header, never another Member's.",
-            "   - A reply language the operator asks for in the goal applies to the whole chat.",
-            "   - When the task is a bug fix, have the producer reproduce the failure on the untouched "
-            "tree before any Member writes there, or give it an isolated copy of the original tree for "
-            "that reproduction while others write in parallel.",
-            "When a refactor must keep the same output, ask for a seeded differential test against the "
-            "original.",
-            "When the operator limits work to given locations, keep scratch files inside them.",
-            "When no permitted scratch location lies outside the repository, tell verifiers in their "
-            "tasks to check without scratch files or report the blocker before writing.",
+            self.section("## Write the contract"),
+            "- Without permitted scratch outside the repository, tell verifiers to check without "
+            "scratch or report a blocker before writing. Reserve guarded edits for the authorized "
+            "actor. Report missing approval.",
+            "- Scope limits come only from the operator's text. Never extend a restriction to "
+            "unnamed neighbors. Record the broadest authorized reversible reading against the "
+            "criterion.",
+            "- State a cause only after reproducing it. Otherwise describe the required "
+            "behavior. Have the producer reproduce the bug before any Member writes to the "
+            "tree or on an isolated copy of the original.",
+            "- When a refactor must keep the same output, ask for a seeded differential test "
+            "against the original.",
+            "- Name a permitted report destination for long work. Require each criterion's "
+            "revision, command, result, count, skipped checks and gaps. For a committed summary "
+            "name one document and git owner.",
         )
-        self.assertNotIn("reproduce the failure on the untouched tree first.", step4)
+
+        self.has_sentences(
+            self.section("## Before you start"),
+            "- While any `paths` writer Run is open there, only the git owner runs git. The git "
+            "owner stages named paths only. Run tests separately and commit only after they pass. "
+            "Serialize competing integration writes.",
+        )
+
+        self.has_sentences(
+            self.section("## Start: one call, then one dispatch"),
+            "   - This applies to Member names only; keep Plan titles, thread titles, briefs, "
+            "posts, and replies to the operator in the conversation language. A requested reply "
+            "language applies to the whole chat.",
+        )
+
+        self.has_sentences(
+            self.section("## Keep Waves apart"),
+            "- Call `delegate_task` once per Wave, one task per Member except those `next_step` "
+            "assigns to others. Begin each `goal` with that Member's unchanged `header`, then its"
+            " task.",
+        )
+
+        self.assertNotIn("reproduce the failure on the untouched tree first.", self.text)
 
 
 class TestEarlyChecksAndIndependentCompletions(_SkillCase):
     skill = "coordinator"
 
     def test_keep_waves_apart_extends_the_first_pass_to_code(self) -> None:
-        body = self.section("## Keep Waves apart")
-        first = body.splitlines()[0]
         self.has_sentences(
-            first,
-            "For code, a verifier dispatched in the producers' Wave does an independent first pass: it "
-            "prepares its checks from the contract alone, one per acceptance criterion, without reading "
-            "producer output, posts a `[checkpoint]` with \u201ccomparison pending\u201d, and ends its turn.",
-            "Use a first pass only when `delegate_task` supports `continue`; once the integrated delivery "
-            "is stable and any required checkout matches it with no open `paths` writer Runs there, resume "
-            "the stopped verifier for the verdict or, without `continue`, dispatch it for the first time "
-            "in a new call.",
-            "Give any first-pass verifier, in its task, the numbers of the contract posts it may read "
-            "before you resume it: its brief and the published interfaces.",
-            "For dependent review, dispatch verifiers in a new call after delivery.",
+            self.section("## Keep Waves apart"),
+            "- For dependent review, dispatch verifiers you lead in a new call after delivery. An"
+            " independent first pass alongside producers needs `continue` and a brief that "
+            "mentions no producer.",
+            "- In its task give the verifier only the contract post numbers to read: its brief "
+            "and all shared parts. For code it prepares one check per criterion from the "
+            "contract alone, without reading producer output.",
+            "- End either first pass with only a `[checkpoint]` to `@coordinator` saying "
+            "“comparison pending”. End the turn without a verdict.",
         )
-        self.assertNotIn("You resume it with the stable, integrated delivery for the verdict.", first)
+
+        self.has_sentences(
+            self.section("## Check deliveries"),
+            "- Require all inputs and stable integration. Any required checkout must match with "
+            "no open `paths` writer Runs there. Resume the `stopped` verifier with exact delivery "
+            "numbers and the merged candidate or ordered row keys. Without `continue`, dispatch "
+            "it now for the first time.",
+        )
+
+        self.assertNotIn("You resume it with the stable, integrated delivery for the verdict.", self.text)
 
     def test_while_runs_acts_on_each_independent_completion(self) -> None:
-        body = self.section("## While the Swarm runs")
         self.has_sentences(
-            body,
-            "- With `delegation.independent_completions: true` in a background dispatch, give each task you "
-            "need separately its own `group` and act on each result as it lands without waiting for the "
-            "Wave, starting only ready steps and resuming a waiting checker only as described in Keep "
-            "Waves apart.",
+            self.section("## Keep Waves apart"),
+            "- By default (`delegation.independent_completions: false`) results arrive "
+            "together after every task finishes. When offered, share a `group` for a joint "
+            "decision. Give a task its own `group` only to act on its result immediately.",
+            "- Act on inline results now. After a background dispatch end your turn: results "
+            "arrive in a new message. Before yielding, answer direct operator messages with "
+            "progress and what returns next. Notifications need no reply.",
         )
-        self.assertNotIn("(resume the waiting checker, start the dependent step)", body)
+
+        self.has_sentences(
+            self.section("## While the Swarm runs"),
+            "- With `delegation.independent_completions: true` in a background dispatch, act on "
+            "each group as it lands. Start only ready steps. Resume checkers only after the "
+            "checks below.",
+        )
+
+        self.assertNotIn("(resume the waiting checker, start the dependent step)", self.text)
 
     def test_acceptance_allows_only_the_first_pass_in_the_producers_wave(self) -> None:
-        body = self.section("## Resume, retire, close")
         self.has_sentences(
-            body, "A verifier in the producers' Wave does only its independent first pass (Keep Waves apart)."
+            self.section("## Keep Waves apart"),
+            "- For dependent review, dispatch verifiers you lead in a new call after delivery. An"
+            " independent first pass alongside producers needs `continue` and a brief that "
+            "mentions no producer.",
+            "- End either first pass with only a `[checkpoint]` to `@coordinator` saying "
+            "“comparison pending”. End the turn without a verdict.",
         )
+
         self.assertNotIn("Keep a dependent verifier out of the producers' Wave", self.text)
 
 
@@ -193,11 +246,11 @@ class TestVerifierFirstPassForCode(_SkillCase):
 
     def test_board_reads_defer_the_drain_during_a_first_pass(self) -> None:
         body = self.section("## Protocol in short")
-        bullet = next(line for line in body.splitlines() if line.startswith("- Board reads:"))
+        bullet = next(line for line in body.splitlines() if line.startswith("- Board reads"))
         self.has_sentences(
             bullet,
-            "- Board reads: `swarm_read()` until `has_more` is false, except in an independent first "
-            "pass (next bullet).",
+            "- Board reads, except in an independent first pass (next bullet): `swarm_read()`, then a call "
+            "with exactly the arguments in `next` until an answer has none.",
             "For the verdict, find each producer's `[done]` post and the posts it answers.",
         )
 
@@ -266,7 +319,7 @@ class TestMixedWaveWarningAllowsTheFirstPass(unittest.TestCase):
     def test_warning_names_the_first_pass_only_when_completions_join(self) -> None:
         wave = (_member("impl", "worker"), _member("check", "verifier"))
         joined = SwarmSettings(independent_completions=False, worktree_isolation=True)
-        self.assertEqual(wave_warnings(wave, (), joined), [MIXED_WAVE_WARNING])
+        self.assertEqual(wave_warnings(wave, (), joined), [MIXED_WAVE_WARNING.format(names="check, impl")])
         self.assertIn("can only do the independent first pass", MIXED_WAVE_WARNING)
         self.assertNotIn("separate waves", MIXED_WAVE_WARNING)
         each = SwarmSettings(independent_completions=True, worktree_isolation=True)

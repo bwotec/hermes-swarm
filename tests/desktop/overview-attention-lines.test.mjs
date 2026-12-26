@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { absent, button, cleanup, click, member, mount, openPane, setup, textOf } from './harness.mjs'
+import { absent, assertNoRawCodeOf, attentionMember as attn, cleanup, click, member, mount, openOverview, openPane, setup, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
@@ -36,27 +36,9 @@ const COPY = {
 }
 
 const fmt = (tpl, m, a = '') => tpl.replace('{m}', m).replace('{a}', a)
-const attn = (name, extra = {}) => member(name, { status: 'needs_attention', run_state: 'stopped', ...extra })
 const blockOf = (pane) => pane.querySelector('[data-overview-section="attention"][data-attention-block]')
 
-async function openOverview(swarm, options = {}) {
-  const env = await setup({ ...options, swarms: [{ id: 'sw1', title: 'Ship', ...swarm }] })
-  const pane = await openPane(env)
-  await click(button(pane, /Ship/))
-  await env.tick()
-  return { env, pane }
-}
-
-function assertNoRawCode(root, label) {
-  const text = textOf(root)
-  for (const code of RAW_CODES) {
-    if (code !== 'unknown') assert.equal(text.includes(code), false, `${label}: raw "${code}" in text`)
-    for (const el of [root, ...root.querySelectorAll('*')]) {
-      assert.notEqual(textOf(el), code, `${label}: bare raw "${code}"`)
-      for (const a of ['title', 'aria-label', 'data-tip']) assert.equal((el.getAttribute(a) ?? '').includes(code), false, `${label}: raw "${code}" in ${a}`)
-    }
-  }
-}
+const assertNoRawCode = (root, label) => assertNoRawCodeOf(RAW_CODES, root, label)
 
 test('every Member row reason renders its exact EN and pt-BR line, skips Lead, defaults missing next_actor to Lead, and normalizes unknown', async () => {
   const rows = [

@@ -3,21 +3,14 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-import { PLUGIN_PATH, absent, button, cleanup, click, fakeFeedLayout, member, openPane, setup, textOf } from './harness.mjs'
+import { PLUGIN_PATH, absent, attentionMember as attnMember, button, cleanup, click, fakeFeedLayout, openOverview as openShip, readMarkKey, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
 const { READ_MARK_DELAY_MS } = await import(pathToFileURL(PLUGIN_PATH).href)
-const attnMember = (name, extra = {}) => member(name, { status: 'needs_attention', run_state: 'stopped', ...extra })
 const posts = Array.from({ length: 10 }, (_, i) => ({ author: 'm-lead', text: `Board post ${i + 1}` }))
 
-async function openOverview(swarm, options = {}) {
-  const env = await setup({ ...options, swarms: [{ id: 'sw1', title: 'Ship', posts, ...swarm }] })
-  const pane = await openPane(env)
-  await click(button(pane, /Ship/))
-  await env.tick()
-  return { env, pane }
-}
+const openOverview = (swarm, options) => openShip({ posts, ...swarm }, options)
 
 function assertSeqButton(line, seq, expectedName, label) {
   assert.equal(line !== null, true, `${label}: attention line rendered`)
@@ -93,7 +86,7 @@ test('clicking #seq opens Board focused on that post and leaves saved read mark 
     last_activity_at: 1,
   }
   const { env, pane } = await openOverview({ members, stall })
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
 
   const jumps = [
     ['[data-attention-line="lead"][data-member="m-lead"]', 2],
@@ -110,7 +103,7 @@ test('clicking #seq opens Board focused on that post and leaves saved read mark 
     assert.equal(post !== null, true, `#${seq}: post rendered`)
     assert.equal(post.getAttribute('data-focused'), 'true', `#${seq}: post marked data-focused`)
     await env.advance(READ_MARK_DELAY_MS + 250)
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, `#${seq}: saved read mark stays 1`)
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, `#${seq}: saved read mark stays 1`)
     await click(button(pane, 'Overview'))
   }
 })

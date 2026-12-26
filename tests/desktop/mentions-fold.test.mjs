@@ -87,7 +87,7 @@ test('B1: incremental mentionsFold matches full fold byte-for-byte, skips seq <=
   assert.equal(JSON.stringify(noop), fullJson, 'stale seqs leave folded state identical')
 })
 
-test('A2: mentionsVisible filters direct vs expanded @all edges and hides inactive Members except keepVisible', () => {
+test('A2: mentionsVisible filters direct vs expanded @all edges and hides retired Members except keepVisible', () => {
   assert.equal(typeof mentionsFold, 'function')
   assert.equal(typeof mentionsVisible, 'function')
   const roster = [
@@ -120,24 +120,24 @@ test('A2: mentionsVisible filters direct vs expanded @all edges and hides inacti
     ],
   )
 
-  const expanded = mentionsVisible(folded, roster, { hideInactive: false, expandAll: true })
+  const expanded = mentionsVisible(folded, roster, { hideRetired: false, expandAll: true })
   const byKey = new Map(expanded.edges.map((e) => [e.key, e]))
   assert.deepEqual([byKey.get('active-a->active-b')?.count, byKey.get('active-a->active-b')?.dashed], [2, false])
   assert.deepEqual([byKey.get('active-a->silent-1')?.count, byKey.get('active-a->silent-1')?.dashed], [2, true])
   assert.deepEqual([byKey.get('active-a->coordinator')?.count, byKey.get('active-a->coordinator')?.dashed], [2, true])
 
-  const activeOnly = mentionsVisible(folded, roster, { hideInactive: true, expandAll: false })
-  assert.deepEqual([...activeOnly.visibleNames].sort(), ['active-a', 'active-b', 'silent-1'])
+  const activeOnly = mentionsVisible(folded, roster, { hideRetired: true, expandAll: false })
+  assert.deepEqual([...activeOnly.visibleNames].sort(), ['active-a', 'active-b', 'coordinator', 'silent-1'])
   assert.deepEqual(activeOnly.edges.map((e) => e.key), ['active-a->active-b', 'active-b->silent-1'])
 
-  const kept = mentionsVisible(folded, roster, { hideInactive: true, expandAll: true, keepVisible: ['COORDINATOR', 'retired-ts'] })
+  const kept = mentionsVisible(folded, roster, { hideRetired: true, expandAll: true, keepVisible: ['COORDINATOR', 'retired-ts'] })
   assert.deepEqual([...kept.visibleNames].sort(), ['active-a', 'active-b', 'coordinator', 'retired-ts', 'silent-1'])
   assert.equal(kept.edges.some((e) => e.key === 'active-a->coordinator' && e.dashed), true)
   assert.equal(kept.edges.some((e) => e.key === 'active-b->retired-ts' && !e.dashed), true)
   assert.equal(kept.edges.some((e) => e.key === 'active-b->silent-1' && !e.dashed), true)
   assert.equal(kept.visibleNames.includes('retired-state'), false)
 
-  const keptSilent = mentionsVisible(folded, roster, { hideInactive: true, expandAll: false, keepVisible: ['SILENT-1'] })
-  assert.deepEqual([...keptSilent.visibleNames].sort(), ['active-a', 'active-b', 'silent-1'])
+  const keptSilent = mentionsVisible(folded, roster, { hideRetired: true, expandAll: false, keepVisible: ['SILENT-1'] })
+  assert.deepEqual([...keptSilent.visibleNames].sort(), ['active-a', 'active-b', 'coordinator', 'silent-1'])
   assert.equal(keptSilent.edges.some((e) => e.key === 'active-b->silent-1' && !e.dashed), true)
 })

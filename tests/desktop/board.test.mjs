@@ -17,6 +17,7 @@ import {
   setDocumentHidden,
   setup,
   textOf,
+  readMarkKey,
 } from './harness.mjs'
 import { clearScopeByChip, setScopeFrom, setScopeTo } from './board-scope.mjs'
 
@@ -45,19 +46,19 @@ async function board(posts, extra = {}, options = {}) {
 const shownSeqs = (pane) => [...pane.querySelectorAll('[data-seq]')].map((el) => Number(el.getAttribute('data-seq')))
 const message = (pane, seq) => pane.querySelector(`[data-seq="${seq}"]`)
 
-test('the Board is a chronological feed and new posts arrive at the bottom', async () => {
+test('the Board is a newest-first feed and new posts arrive at the top', async () => {
   const { env, pane } = await board([
     { author: 'coordinator', text: 'kick-off' },
     { author: 'impl-1', text: 'schema drafted' },
   ])
-  assert.deepEqual(shownSeqs(pane), [1, 2])
+  assert.deepEqual(shownSeqs(pane), [2, 1])
   assert.match(textOf(message(pane, 1)), /coordinator/)
   assert.match(textOf(message(pane, 1)), /#1/)
   assert.match(textOf(message(pane, 2)), /schema drafted/)
 
   env.backend.addPost('sw1', { author: 'verifier', text: 'tests pass' })
   await env.tick()
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3])
+  assert.deepEqual(shownSeqs(pane), [3, 2, 1])
   assert.match(textOf(message(pane, 3)), /tests pass/)
 })
 
@@ -113,7 +114,7 @@ test('Unaddressed posts keep @name as plain text while identical routed posts re
   assert.equal(absent(head1, '[data-mention]'), true)
   assert.equal(body1.textContent, 'Ask @verifier about #1, please.')
   assert.equal(absent(body1, '[data-mention]'), true, 'Unaddressed post must not render Mention chips')
-  assert.equal(body1.querySelectorAll('[title]').length, 0, 'Unaddressed post must not attach Mention hover titles')
+  assert.equal(body1.querySelectorAll('[title]:not([data-seq-ref])').length, 0, 'Unaddressed post must not attach Mention hover titles')
 
   const head2 = postHead(pane, 2)
   const body2 = postBody(pane, 2)
@@ -139,11 +140,11 @@ test('Unaddressed posts keep @name as plain text while identical routed posts re
   await setScopeTo(pane, 'verifier')
   assert.deepEqual(shownSeqs(pane), [2])
   await clearScopeByChip(pane, 'verifier')
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3])
+  assert.deepEqual(shownSeqs(pane), [3, 2, 1])
   await click(pane.querySelector('[data-board-category="unaddressed"]'))
-  assert.deepEqual(shownSeqs(pane), [1, 3])
+  assert.deepEqual(shownSeqs(pane), [3, 1])
   await click(pane.querySelector('[data-board-category="unaddressed"]'))
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3])
+  assert.deepEqual(shownSeqs(pane), [3, 2, 1])
 })
 
 test('mixed routed and plain @names highlight only stored mentions case-insensitively while preserving spelling and whitespace', async () => {
@@ -162,7 +163,8 @@ test('mixed routed and plain @names highlight only stored mentions case-insensit
   const body1 = postBody(pane, 1)
   assert.equal(textOf(head1.querySelector('[data-post-routing]')), '→ @verifier')
   assert.equal(absent(head1, '[data-mention]'), true)
-  assert.equal(body1.textContent, text1)
+  assert.equal(body1.textContent, text1.replaceAll('```\n', '').replace('```', ''), 'all but the marks of the block')
+  assert.equal(body1.querySelector('pre').textContent, '@verifier\n')
   assert.deepEqual(
     mentionChips(body1).map(({ name, text }) => ({ name, text })),
     [
@@ -214,7 +216,7 @@ test('@all renders as a Mention chip only when mention_all is set and does not l
 
   const head3 = postHead(pane, 3)
   const body3 = postBody(pane, 3)
-  assert.equal(textOf(head3.querySelector('[data-post-routing]')), '→ @all, @verifier')
+  assert.equal(textOf(head3.querySelector('[data-post-routing]')), '→ @verifier, @all')
   assert.equal(body3.textContent, 'Update @all: @verifier owns this, not @impl-1.')
   assert.deepEqual(mentionChips(body3), [
     { name: 'all', text: '@all', title: '@all' },
@@ -264,10 +266,10 @@ test('leading routed mentions strip only when text follows, and names-only posts
   assert.equal(postBody(pane, 5).textContent, '@all')
   assert.deepEqual(mentionChips(postBody(pane, 5)), [{ name: 'all', text: '@all', title: '@all' }])
 
-  // #6: group-prefix-only post keeps original text as plain text because exact prefix is not in mentions.
+  // #6: a group prefix that reached Members keeps its text and is marked, like any other name that calls.
   assert.equal(textOf(postHead(pane, 6).querySelector('[data-post-routing]')), '→ @impl-1, @impl-2')
   assert.equal(postBody(pane, 6).textContent, '@impl')
-  assert.equal(absent(postBody(pane, 6), '[data-mention]'), true)
+  assert.deepEqual(mentionChips(postBody(pane, 6)), [{ name: 'impl', text: '@impl', title: '@impl' }])
 
   // #1: legitimate leading run (including group prefix @impl) strips cleanly before tail text.
   assert.equal(textOf(postHead(pane, 1).querySelector('[data-post-routing]')), '→ @impl-1, @impl-2, @verifier, @scout')
@@ -544,25 +546,26 @@ test('author and mention filters narrow the feed', async () => {
   assert.deepEqual(shownSeqs(pane), [2])
   await clearScopeByChip(pane, 'impl-1')
   await setScopeTo(pane, 'verifier')
-  assert.deepEqual(shownSeqs(pane), [3, 4])
+  assert.deepEqual(shownSeqs(pane), [4, 3])
   await clearScopeByChip(pane, 'verifier')
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3, 4])
+  assert.deepEqual(shownSeqs(pane), [4, 3, 2, 1])
 })
 
 test('Load earlier pages backwards with before_seq until the start of the Board', async () => {
   const posts = Array.from({ length: 250 }, (_, i) => ({ author: 'impl-1', text: `post ${i + 1}` }))
   const { env, pane } = await board(posts)
-  assert.equal(shownSeqs(pane)[0], 51)
+  assert.equal(shownSeqs(pane)[0], 250)
   assert.equal(shownSeqs(pane).length, 200)
   env.clearCalls()
   await click(button(pane, 'Load earlier'))
   assert.ok(env.paths().includes('/swarms/sw1/messages?before_seq=51&limit=100'), env.paths().join(', '))
-  assert.equal(shownSeqs(pane)[0], 1)
+  assert.equal(shownSeqs(pane)[0], 200)
   assert.equal(shownSeqs(pane).length, 200)
+  assert.equal(shownSeqs(pane).at(-1), 1)
   assert.equal(hasButton(pane, 'Load earlier'), false)
 })
 
-const firstNew = (pane) => pane.querySelector('[data-unread-divider]')?.nextElementSibling?.getAttribute('data-seq') ?? null
+const firstNew = (pane) => pane.querySelector('[data-unread-divider]')?.previousElementSibling?.getAttribute('data-seq') ?? null
 
 test('posts that arrive while the Board is filtered stay unread for the next unfiltered visit', async () => {
   const { env, pane } = await board([
@@ -627,7 +630,7 @@ test('posts that arrive while the Board is scrolled up stay unread for the next 
 
 test('scrolling back to the latest post marks the arrivals read', async () => {
   const { env, pane } = await scrolledUp()
-  await scrollFeed(pane, 10_000)
+  await scrollFeed(pane, 0)
   await env.advance(750)
   await revisit(pane)
   assert.ok(absent(pane, '[data-unread-divider]'), 'read once the viewer reached them')
@@ -646,14 +649,15 @@ test('a jump from a Member row to an older post does not mark the Board read', a
   const posts = Array.from({ length: 10 }, (_, i) => ({ author: 'impl-1', text: `post ${i + 1}` }))
   const swarm = { members: [member('impl-1', { last_post_seq: 1 })], posts }
   const { env, pane } = await openMembers({ swarm })
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
   await click(button(memberRow(pane, 'impl-1'), '#1'))
   assert.equal(pane.querySelector('[role="tab"][aria-selected="true"] [data-tab-label]').textContent, 'Board')
-  assert.equal(pane.querySelector('[data-board-feed]').scrollTop, 0, 'the feed is at the top, on #1')
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, 'the mark did not move')
+  const feed = pane.querySelector('[data-board-feed]')
+  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight, 'the feed is at the oldest post, on #1')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, 'the mark did not move')
 })
 
-test('a tab switch after a jump opens the Board at the latest post again', async () => {
+test('a tab switch after a jump keeps the Board at the target and marks nothing read', async () => {
   fakeFeedLayout({ clientHeight: 300, postHeight: 100 })
   const posts = Array.from({ length: 10 }, (_, i) => ({ author: 'impl-1', text: `post ${i + 1}` }))
   const { env, pane } = await openMembers({ swarm: { members: [member('impl-1', { last_post_seq: 1 })], posts } })
@@ -661,8 +665,8 @@ test('a tab switch after a jump opens the Board at the latest post again', async
   await revisit(pane)
   await env.advance(750)
   const feed = pane.querySelector('[data-board-feed]')
-  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 10, 'read once at the latest post')
+  assert.equal(feed.scrollTop, 700)
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), null, 'the mark waits for the reader')
 })
 
 test('an unread divider marks the posts that arrived since the Board was last viewed', async () => {
@@ -677,7 +681,7 @@ test('an unread divider marks the posts that arrived since the Board was last vi
   await click(button(pane, 'Board'))
   const divider = pane.querySelector('[data-unread-divider]')
   assert.ok(divider, 'divider after new posts')
-  assert.equal(divider.nextElementSibling.getAttribute('data-seq'), '3')
+  assert.equal(divider.previousElementSibling.getAttribute('data-seq'), '3')
   assert.match(textOf(divider), /New/)
   await env.advance(750)
 

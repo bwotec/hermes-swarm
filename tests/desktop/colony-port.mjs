@@ -1,9 +1,6 @@
-// Shared fixtures, scroll/width mocks, and box-geometry helpers for Colony port tests.
+// Shared fixtures, scroll/width mocks, and box helpers for Colony port tests.
 import assert from 'node:assert/strict'
-import { act, button, click, member, openPane, settle, setup } from './harness.mjs'
-
-export const K = Math.sqrt(3) / 2
-export const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]
+import { act, button, click, member, openPane, settle, setup, showRetired, textOf } from './harness.mjs'
 
 export const req = (root, sel) => {
   const el = root.querySelector(sel)
@@ -11,14 +8,16 @@ export const req = (root, sel) => {
   return el
 }
 
+export const antsIn = (pane, id) =>
+  [...pane.querySelectorAll(`[data-colony-ant-cell="${id}"]`)].map((el) => el.getAttribute('data-colony-ant'))
+
+export const overflowOf = (pane, id) => {
+  const el = req(pane, `[data-colony-label="${id}"]`).querySelector('[data-colony-overflow]')
+  return el ? textOf(el) : null
+}
+
 export const approx = (actual, expected, eps, msg) =>
   assert.ok(Math.abs(actual - expected) <= eps, `${msg}: expected ${expected} ± ${eps}, got ${actual}`)
-
-export const parsePair = (raw) => {
-  const parts = (raw ?? '').split(',').map(Number)
-  assert.equal(parts.length === 2 && parts.every(Number.isFinite), true, `invalid pair: "${raw}"`)
-  return parts
-}
 
 export function pathEndpoints(el) {
   const pathEl = el.tagName.toLowerCase() === 'path' ? el : req(el, 'path')
@@ -31,6 +30,23 @@ export function translateXY(el) {
   const m = /translate\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px\s*\)/.exec(el.style.transform ?? '')
   assert.equal(m !== null, true, `missing translate transform: "${el.style.transform}"`)
   return [Number(m[1]), Number(m[2])]
+}
+
+/** The place of a map button (an ant, or a `+N` target) as a box in stage pixels. */
+export function buttonBox(el) {
+  const [x, y] = translateXY(el)
+  return { x1: x, y1: y, x2: x + parseFloat(el.style.width), y2: y + parseFloat(el.style.height) }
+}
+
+/** How far the point `[x, y]` is from a box; 0 inside it. */
+export const fromBox = (box, [x, y]) => Math.hypot(Math.max(box.x1 - x, 0, x - box.x2), Math.max(box.y1 - y, 0, y - box.y2))
+
+/** Asserts that a drawn line starts and ends beside two buttons: an arrowhead takes the last 9 px of a wait. */
+export function assertJoins(line, from, to, message) {
+  const { start, end } = pathEndpoints(line)
+  const head = line.hasAttribute('data-waiting-link') ? 9 : 0
+  assert.ok(fromBox(buttonBox(from), start) <= 5, `${message}: starts ${fromBox(buttonBox(from), start).toFixed(1)} px from its box`)
+  assert.ok(fromBox(buttonBox(to), end) <= 5 + head, `${message}: ends ${fromBox(buttonBox(to), end).toFixed(1)} px from its box`)
 }
 
 export function stubReducedMotion(enabled, cleanups) {
@@ -119,62 +135,35 @@ export async function openGraph(swarmSpec, cleanups, { language = 'en', width = 
   await click(button(pane, /Ship/))
   await env.tick()
   await click(button(pane, language === 'pt-BR' ? 'Grafo' : 'Graph'))
+  await showRetired(pane)
   await stage.resize(width)
   return { env, pane, stage }
 }
 
-// -- Box geometry & overlap helpers -----------------------------------------------------------
-
-export const hexOutside = (R, x, y) => Math.max(Math.abs(y) - K * R, K * Math.abs(x) + 0.5 * Math.abs(y) - K * R)
-
-export const boxHexCross = (R, b) =>
-  Math.max(hexOutside(R, b.x1, b.y1), hexOutside(R, b.x2, b.y1), hexOutside(R, b.x1, b.y2), hexOutside(R, b.x2, b.y2))
-
-export function boxSep(a, b) {
-  const dx = Math.max(0, a.x1 - b.x2, b.x1 - a.x2)
-  const dy = Math.max(0, a.y1 - b.y2, b.y1 - a.y2)
-  if (dx === 0 && dy === 0) {
-    return -Math.min(Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1), Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
-  }
-  return Math.hypot(dx, dy)
-}
-
-export function boxesOfCell(res) {
-  const out = []
-  for (const line of res.titleLines) {
-    const w = line.text.length * (line.fontSize >= 12 ? 6.8 : 6.0)
-    out.push({ kind: 'title', x1: line.dx - w / 2, y1: line.dy - line.fontSize * 0.85, x2: line.dx + w / 2, y2: line.dy + line.fontSize * 0.15 })
-  }
-  if (res.count) {
-    const w = Math.max(18, res.count.text.length * (res.count.fontSize * 0.6))
-    out.push({ kind: 'count', x1: res.count.dx - w / 2, y1: res.count.dy - res.count.fontSize * 0.8, x2: res.count.dx + w / 2, y2: res.count.dy })
-  }
-  for (const ant of res.ants) {
-    out.push({ kind: 'ant', x1: ant.dx - ant.width / 2, y1: ant.dy - ant.height / 2, x2: ant.dx + ant.width / 2, y2: ant.dy + ant.height / 2 })
-    if (res.showNames) {
-      out.push({ kind: 'name', x1: ant.dx - 28, y1: ant.dy + ant.height / 2 + 1, x2: ant.dx + 28, y2: ant.dy + ant.height / 2 + 13 })
-    }
-  }
-  if (res.plusN) {
-    const w = Math.max(14, res.plusN.text.length * (res.plusN.fontSize * 0.6))
-    out.push({ kind: 'plusN', x1: res.plusN.dx - w / 2, y1: res.plusN.dy - res.plusN.fontSize / 2, x2: res.plusN.dx + w / 2, y2: res.plusN.dy + res.plusN.fontSize / 2 })
-  }
-  return out
-}
-
-export function boxesOfHub(res) {
-  const q = res.queen
-  const out = [{ kind: 'queen', x1: q.dx - q.width / 2, y1: q.dy - q.height / 2, x2: q.dx + q.width / 2, y2: q.dy + q.height / 2 }]
-  for (const line of res.textLines) {
-    const w = line.text.length * (line.fontSize * 0.58)
-    out.push({ kind: line.kind, x1: line.dx - w / 2, y1: line.dy - line.fontSize * 0.85, x2: line.dx + w / 2, y2: line.dy + line.fontSize * 0.15 })
-  }
-  return out
-}
-
 // -- Fixtures (own handles and titles; shapes match the acceptance specs) ---------------------
 
-/** Reference Swarm shape: 3 threads holding 2, 1 and 0 Members, plus Other with 13 retired Members. */
+/** The Colony cell id of a job label. */
+export const jobCell = (job) => `job:${job}`
+
+/**
+ * The Colony groups Members by job: give each Member that owns a Plan task the title of its first
+ * thread as its route, so every populated thread of a layout fixture becomes one job cell (in
+ * roster order, after the jobs of the route table). Members with no thread keep their own job.
+ */
+export function byThread(spec) {
+  const threadOf = new Map()
+  for (const thread of spec.plan?.threads ?? []) {
+    for (const task of thread.tasks ?? []) {
+      if (task?.owner && !threadOf.has(task.owner)) threadOf.set(task.owner, thread.title)
+    }
+  }
+  const members = (spec.members ?? []).map((m) =>
+    threadOf.has(m.name) && m.role !== 'coordinator' ? { ...m, option_hint: threadOf.get(m.name) } : m,
+  )
+  return { ...spec, members }
+}
+
+/** Reference Swarm shape: job cells of 2, 1 and 1 (planned, no task) Members, plus Worker with 13 retired Members. */
 export function referenceShapeSwarm() {
   const retiredNames = [
     'view-builder', 'view-builder-2', 'view-builder-4', 'view-builder-5', 'auditor',
@@ -186,6 +175,7 @@ export function referenceShapeSwarm() {
     member('spec-author-3', { status: 'done', run_state: 'killed', killed_at: 1_800_000_025 }),
     member('view-builder-3', { status: 'done', run_state: 'killed', killed_at: 1_800_000_027 }),
     member('desk-auditor-3', { status: 'done', run_state: 'killed', killed_at: 1_800_000_028 }),
+    member('queue-watch', { option_hint: 'Queue status', status: 'queued', run_state: 'planned' }),
     ...retiredNames.map((n, i) => member(n, { status: 'done', run_state: 'killed', killed_at: 1_800_000_010 + i })),
   ]
   const plan = {
@@ -196,10 +186,10 @@ export function referenceShapeSwarm() {
       { title: 'Queue status', tasks: [] },
     ],
   }
-  return { members, plan }
+  return byThread({ members, plan })
 }
 
-/** 20-thread Swarm (19 cells: 18 threads + Other); thread-0 has 10 Members (2 waiting, 3 working). */
+/** 20-job Swarm (19 cells: 18 jobs + the shared slot); job:Core pipeline has 10 Members (2 waiting, 3 working). */
 export function twentyThreadSwarm(posts = []) {
   const core = [
     member('c-0', { status: 'done', run_state: 'stopped' }),
@@ -223,10 +213,10 @@ export function twentyThreadSwarm(posts = []) {
     { title: 'Core pipeline', tasks: core.map((m) => ({ title: `Work ${m.name}`, owner: m.name })) },
     ...others.map((m, i) => ({ title: `Stream ${i + 1}`, tasks: [{ title: `Task ${i + 1}`, owner: m.name }] })),
   ]
-  return { members: [member('coordinator', { role: 'coordinator' }), ...core, ...others], plan: { goal: 'Scale', threads }, posts }
+  return byThread({ members: [member('coordinator', { role: 'coordinator' }), ...core, ...others], plan: { goal: 'Scale', threads }, posts })
 }
 
-/** Four-thread Swarm with 1-3 Members per cell and long titles. */
+/** Four-job Swarm with 1-3 Members per cell and long titles. */
 export function fourThreadSwarm() {
   const members = [
     member('coordinator', { role: 'coordinator', status: 'working' }),
@@ -244,5 +234,5 @@ export function fourThreadSwarm() {
       { title: 'Notification delivery audit', tasks: [{ title: 'Queue alerts', owner: 'delta-1' }, { title: 'Trace retries', owner: 'delta-2' }] },
     ],
   }
-  return { members, plan }
+  return byThread({ members, plan })
 }

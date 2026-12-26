@@ -209,12 +209,13 @@ test('the status-bar chip says "Needs attention" when a Swarm is stalled or need
 
   env.backend.setStall('sw1', { stalled: true, reason: 'no activity' })
   await env.tick()
-  assert.equal(textOf(chip.querySelector('button')), 'Needs attention')
+  assert.equal(chip.querySelector('button').getAttribute('aria-label'), 'Needs attention. Swarm sw1: The work has stopped')
 
   env.backend.setStall('sw1', { stalled: false, reason: null })
   env.backend.setMembers('sw1', [member('impl-1', { run_state: 'stopped', status: 'needs_attention' })])
   await env.tick()
-  assert.equal(textOf(chip.querySelector('button')), 'Needs attention')
+  assert.equal(chip.querySelector('button').getAttribute('aria-label'), 'Needs attention. Swarm sw1: 1 Member needs a next step')
+  assert.equal(textOf(chip.querySelector('button')), 'Needs attention', 'the reason is never beside the label')
 })
 
 test('the ::swarm-board directive renders a card that opens the pane on that Swarm', async () => {

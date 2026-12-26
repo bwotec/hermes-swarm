@@ -1,7 +1,7 @@
 // Polite arrival status line (en/pt-BR, never post text, Board-only, silent while hidden, no repeat) and pill arrival counts.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { absent, act, button, cleanup, click, fakeFeedLayout, member, openPane, scrollFeed, setup, textOf } from './harness.mjs'
+import { absent, act, button, cleanup, click, fakeFeedLayout, member, openPane, scrollFeed, settle, setup, textOf } from './harness.mjs'
 import { clearScopeByChip, setScopeFrom } from './board-scope.mjs'
 
 afterEach(cleanup)
@@ -60,14 +60,15 @@ test('unchanged polls and history loads do not repeat status, while consecutive 
   await cleanup()
   const { pane: hPane } = await openSwarm(Array.from({ length: 301 }, (_, i) => ({ author: 'impl-1', text: `h${i + 1}` })))
   await withStatusWatch(hPane, async (fired) => {
-    await scrollFeed(hPane, 0)
+    const feed = el(hPane, '[data-board-feed]')
+    await scrollFeed(hPane, feed.scrollHeight - feed.clientHeight)
     await click(button(hPane, 'Load earlier'))
-    assert.deepEqual([firstSeq(hPane), fired()], [2, 0])
+    assert.deepEqual([firstSeq(hPane), fired()], [201, 0])
     await click(el(hPane, '[data-board-filter-toggle]'))
     await click(el(hPane, '[data-board-resume-history]'))
     assert.deepEqual(
       [firstSeq(hPane), textOf(el(hPane, '[data-board-earlier-count]')), fired(), statusText(hPane)],
-      [2, '1 earlier post not shown', 0, ''],
+      [201, 'none stay older', 0, ''],
     )
   })
 })
@@ -92,9 +93,12 @@ test('status line stays silent while the host pane is hidden and announces nothi
   await withStatusWatch(pane, async (fired) => {
     await act(async () => env.fake.pane('plugin-workspace:swarm-board').set(false))
     await arrive(env, ['h3', 'h4'])
-    assert.deepEqual([absent(pane, '[data-seq="4"]'), statusText(pane), fired()], [false, '', 0])
+    assert.deepEqual([absent(pane, '[data-seq="4"]'), statusText(pane), fired()], [true, '', 0], 'nothing is read out of sight')
     await act(async () => env.fake.pane('plugin-workspace:swarm-board').set(true))
-    assert.deepEqual([statusText(pane), fired()], ['', 0])
+    await settle()
+    assert.deepEqual([absent(pane, '[data-seq="4"]'), statusText(pane), fired()], [false, '', 0])
+    await arrive(env, ['h5'])
+    assert.equal(statusText(pane), '1 new post')
   })
 })
 
@@ -113,16 +117,17 @@ test('Jump to latest pill shows arrival counts in en and pt-BR, counts filtered 
     await click(el(pane, '[data-board-filter-toggle]'))
     await setScopeFrom(pane, 'verifier')
     await arrive(env, ['f14'])
-    assert.equal(pill(pane), four)
+    assert.equal(absent(pane, '[data-jump-latest]'), true, 'the older match that stands in for the reading post is the newest match')
     await clearScopeByChip(pane, 'verifier')
-    await scrollFeed(pane, 10_000)
+    assert.equal(pill(pane), four)
+    await scrollFeed(pane, 0)
     assert.equal(absent(pane, '[data-jump-latest]'), true)
     await scrollFeed(pane, 100)
     assert.equal(pill(pane), base)
     await click(el(pane, '[data-board-follow]'))
     await arrive(env, ['off15'], 'verifier')
     assert.equal(pill(pane), one)
-    await scrollFeed(pane, 10_000)
+    await scrollFeed(pane, 0)
     assert.deepEqual([absent(pane, '[data-jump-latest]'), textOf(el(pane, '[data-board-resume]'))], [true, resume])
     await cleanup()
   }

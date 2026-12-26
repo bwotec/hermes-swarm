@@ -103,11 +103,12 @@ const READ_MARK_DWELL_WAIT_MS = READ_MARK_DELAY_MS + 450
 
 // Catalog strings verified against desktop/plugin.js (English locale).
 const CATALOG = {
-  ruleRunUnconfirmed: 'The Run is open but has no recent post',
-  attentionRunUnconfirmedW2: 'Lead: check @w2, its Run is open but silent (unconfirmed)',
+  ruleRunInterrupted: 'No sign of life since Hermes started again',
+  interruptedW2: 'Interrupted by a restart: @w2',
   statusQueued: 'Not started',
   statusQueuedPartial: 'Queued',
-  statusNeedsAttention: 'Needs attention',
+  // restart.py started the gateway again a moment ago: w2 is calm for stall_minutes (10) after that.
+  statusInterrupted: 'Interrupted by a restart',
 }
 
 const fixture = JSON.parse(readFileSync(path.join(TMP, 'fixture.json'), 'utf8'))
@@ -118,7 +119,7 @@ if (!alpha?.id || typeof alpha?.goal !== 'string' || !alpha.goal) {
 }
 const ALPHA_ID = alpha.id
 const ALPHA_GOAL = alpha.goal
-const READ_MARK_KEY = `hermes.plugin.swarm-board.readMark.${ALPHA_ID}`
+const READ_MARK_KEY = `hermes.plugin.swarm-board.readMark.[<connection>,<profile>,${JSON.stringify(ALPHA_ID)}]`
 
 let existingResult = {}
 try { existingResult = JSON.parse(readFileSync(RESULT_PATH, 'utf8')) } catch { existingResult = {} }
@@ -1037,10 +1038,12 @@ async function openPaneFromPalette(page, pane) {
 }
 
 async function selectAlphaSwarm(page, pane) {
+  // The pane opens on the Swarm of the chat in focus, and on the list when no chat is.
   const row = pane.locator(`[data-swarm-row="${ALPHA_ID}"]`).first()
-  await row.waitFor({ state: 'visible', timeout: 20_000 })
-  await row.click()
-  await pane.locator('[role="tab"][data-tab="overview"]').waitFor({ state: 'visible', timeout: 20_000 })
+  await row.or(pane.locator('[data-swarm-title]')).first().waitFor({ state: 'visible', timeout: 20_000 })
+  if (await row.isVisible()) await row.click()
+  await pane.locator(`[data-swarm-title][title$="${ALPHA_ID}"]`).waitFor({ state: 'visible', timeout: 20_000 })
+  await pane.locator('[role="tab"][data-tab="overview"]').click()
   await pane.locator('[data-overview-section="goal"] [data-overview-goal]').waitFor({ state: 'visible', timeout: 20_000 })
   await waitFrames(page, 3)
 }
@@ -1069,7 +1072,7 @@ async function verifyAllFiveTabs(page, pane, shellTag) {
   const prefix = `pane_${shellTag}_tab`
   const tabRecords = {}
   const shotPrefix = shellTag
-  let restartOverviewAttention = null
+  let restartOverviewLine = null
   let restartBoardInfo = null
   let restartMembersInfo = null
   let w1OverviewInfo = null
@@ -1082,13 +1085,13 @@ async function verifyAllFiveTabs(page, pane, shellTag) {
     const info = await page.evaluate(() => {
       const root = document.querySelector('[data-swarm-board-pane]')
       const goal = root?.querySelector('[data-overview-section="goal"] [data-overview-goal]')?.textContent?.replace(/\s+/g, ' ').trim() || ''
-      const w2Attn = root?.querySelector('[data-overview-section="attention"] [data-attention-line="lead"][data-member="w2"][data-reason="run_unconfirmed"]')
-      const w2AttnText = w2Attn ? (w2Attn.textContent || '').replace(/\s+/g, ' ').trim() : null
+      const w2Line = root?.querySelector('[data-interrupted-line]')
+      const w2LineText = w2Line ? (w2Line.textContent || '').replace(/\s+/g, ' ').trim() : null
       const w1Tile = root?.querySelector('[data-overview-section="team"] [data-team-tile="w1"]')
       const w2Tile = root?.querySelector('[data-overview-section="team"] [data-team-tile="w2"]')
       return {
         goal,
-        w2AttnText,
+        w2LineText,
         w1TileText: w1Tile ? (w1Tile.textContent || '').replace(/\s+/g, ' ').trim() : null,
         w1TileAria: w1Tile ? w1Tile.getAttribute('aria-label') : null,
         hasW2Tile: Boolean(w2Tile),
@@ -1096,7 +1099,7 @@ async function verifyAllFiveTabs(page, pane, shellTag) {
     })
     assert(info.goal === ALPHA_GOAL, `${shellTag} overview`, `goal=${JSON.stringify(ALPHA_GOAL)}`, JSON.stringify(info.goal))
     assert(Boolean(info.w1TileText) && info.hasW2Tile, `${shellTag} overview`, 'w1 and w2 team tiles', JSON.stringify(info))
-    restartOverviewAttention = info.w2AttnText
+    restartOverviewLine = info.w2LineText
     w1OverviewInfo = { tileText: info.w1TileText, tileAria: info.w1TileAria }
     const shot = await capturePane(page, pane, `${shotPrefix}-overview.png`, {
       shell: shellTag,
@@ -1121,18 +1124,20 @@ async function verifyAllFiveTabs(page, pane, shellTag) {
         count: posts.length,
         nonEmptyCount: posts.filter((p) => p.body.length > 0).length,
         doneSeqs: posts.filter((p) => p.body.toLowerCase().includes('[done]')).map((p) => p.seq),
-        lastSeq: posts.at(-1)?.seq ?? null,
+        newestSeq: posts[0]?.seq ?? null,
+        newestFirst: posts.every((p, i) => i === 0 || p.seq < posts[i - 1].seq),
       }
     })
     assert(info.count >= 6 && info.nonEmptyCount === info.count, `${shellTag} board`, '>=6 non-empty article[data-seq] posts', JSON.stringify(info))
+    assert(info.newestFirst, `${shellTag} board`, 'posts in descending seq order (newest first)', JSON.stringify(info))
     restartBoardInfo = info
     const shot = await capturePane(page, pane, `${shotPrefix}-board.png`, {
       shell: shellTag,
       tab: 'board',
       description: `${shellTag} shell Board tab (900px, light, en)`,
     })
-    tabRecords.board = { aria_selected: true, marker: `[data-board-feed] posts=${info.count} last=#${info.lastSeq}`, file: shot.filename, sha256: shot.sha256 }
-    return `aria-selected=true posts=${info.count} last=#${info.lastSeq} shot=${shot.filename}`
+    tabRecords.board = { aria_selected: true, marker: `[data-board-feed] posts=${info.count} newest=#${info.newestSeq}`, file: shot.filename, sha256: shot.sha256 }
+    return `aria-selected=true posts=${info.count} newest=#${info.newestSeq} shot=${shot.filename}`
   })
 
   // 3) Members tab
@@ -1254,32 +1259,64 @@ async function verifyAllFiveTabs(page, pane, shellTag) {
     return `aria-selected=true audit_events=${info.eventCount} shot=${shot.filename}`
   })
 
-  return { tabRecords, restartOverviewAttention, restartBoardInfo, restartMembersInfo, w1OverviewInfo }
+  return { tabRecords, restartOverviewLine, restartBoardInfo, restartMembersInfo, w1OverviewInfo }
 }
 
 async function readLocalMark(page) {
-  return page.evaluate((key) => {
+  return page.evaluate((id) => {
+    const isMark = (key) => key.startsWith('hermes.plugin.swarm-board.readMark.[') && key.endsWith(`,${JSON.stringify(id)}]`)
+    const key = Object.keys(localStorage).find(isMark)
+    if (!key) return null
     const raw = localStorage.getItem(key)
-    if (raw === null) return null
     try { return JSON.parse(raw) } catch { return raw }
-  }, READ_MARK_KEY)
+  }, ALPHA_ID)
 }
 
-async function scrollFeedToTopAndVerifyAway(page) {
+// The Board shows the newest post first: the newest edge is the top of the feed, the oldest post is at its end.
+async function scrollFeedToOldestAndVerifyAway(page) {
   await page.evaluate(() => {
     const feed = document.querySelector('[data-swarm-board-pane] [data-board-feed]')
     if (!feed) throw new Error('missing [data-board-feed]')
-    feed.scrollTop = 0
+    feed.scrollTop = feed.scrollHeight
   })
   await waitUntil(async () => {
     return page.evaluate(() => {
       const paneEl = document.querySelector('[data-swarm-board-pane]')
       const feed = paneEl?.querySelector('[data-board-feed]')
-      if (!feed) return false
+      const oldest = [...(feed?.querySelectorAll('article[data-seq]') || [])].at(-1)
+      if (!oldest) return false
       const latestBtn = paneEl.querySelector('[data-jump-latest]')
-      return feed.scrollTop <= 2 && Boolean(latestBtn)
+      return oldest.getBoundingClientRect().bottom <= feed.getBoundingClientRect().bottom + 2 && Boolean(latestBtn)
     })
-  }, 10_000, 'Board feed scrolled to top with Latest button visible')
+  }, 10_000, 'Board feed scrolled down to the oldest post with Latest button visible')
+}
+
+async function waitForUnreadDivider(page, when) {
+  return waitUntil(async () => {
+    return page.evaluate(() => {
+      const div = document.querySelector('[data-swarm-board-pane] [data-board-feed] [data-unread-divider]')
+      if (!div) return null
+      const neighbour = (el) => ({
+        tag: el?.tagName?.toLowerCase() || null,
+        seq: el?.getAttribute('data-seq') ? Number(el.getAttribute('data-seq')) : null,
+      })
+      return {
+        text: (div.textContent || '').replace(/\s+/g, ' ').trim(),
+        above: neighbour(div.previousElementSibling),
+        below: neighbour(div.nextElementSibling),
+      }
+    })
+  }, 10_000, `[data-unread-divider] ${when}`)
+}
+
+function assertDividerPlacement(info, call, oldestUnreadSeq, newestReadSeq) {
+  assert(
+    info.above.tag === 'article' && info.above.seq === oldestUnreadSeq
+      && info.below.tag === 'article' && info.below.seq === newestReadSeq,
+    call,
+    `directly below article[data-seq="${oldestUnreadSeq}"] (oldest unread) and above article[data-seq="${newestReadSeq}"] (newest read)`,
+    JSON.stringify(info),
+  )
 }
 
 async function ensureDividerVisibleForCapture(page) {
@@ -1346,27 +1383,27 @@ async function main() {
       const res = await verifyAllFiveTabs(page, pane, 'redesign')
       summary.shells.redesign.tabs = res.tabRecords
 
-      // Criterion 9: Restart state on screen (w2 unconfirmed in Overview + Members, no fabricated [done] on Board)
-      await runCheck('pane_restart_w2_unconfirmed', async () => {
-        const attnText = res.restartOverviewAttention || ''
+      // Criterion 9: Restart state on screen (w2 interrupted in Overview + Members, no fabricated [done] on Board)
+      await runCheck('pane_restart_w2_interrupted', async () => {
+        const lineText = res.restartOverviewLine || ''
         assert(
-          attnText.includes(CATALOG.attentionRunUnconfirmedW2),
-          'Overview attention line',
-          `text containing ${JSON.stringify(CATALOG.attentionRunUnconfirmedW2)}`,
-          JSON.stringify(attnText),
+          lineText === CATALOG.interruptedW2,
+          'Overview line of the restart',
+          JSON.stringify(CATALOG.interruptedW2),
+          JSON.stringify(lineText),
         )
         const w2 = res.restartMembersInfo?.w2
         const w2Tip = res.restartMembersInfo?.w2Tip || ''
         assert(
-          w2?.dataStatus === 'needs_attention' && w2?.statusText === CATALOG.statusNeedsAttention,
+          w2?.dataStatus === 'idle' && w2?.statusText === CATALOG.statusInterrupted,
           'Members w2 status',
-          `data-status="needs_attention" text=${JSON.stringify(CATALOG.statusNeedsAttention)}`,
+          `data-status="idle" text=${JSON.stringify(CATALOG.statusInterrupted)}`,
           JSON.stringify(w2),
         )
         assert(
-          w2Tip.includes(CATALOG.ruleRunUnconfirmed),
+          w2Tip.includes(CATALOG.ruleRunInterrupted),
           'Members w2 tooltip',
-          `text containing ${JSON.stringify(CATALOG.ruleRunUnconfirmed)}`,
+          `text containing ${JSON.stringify(CATALOG.ruleRunInterrupted)}`,
           JSON.stringify(w2Tip),
         )
         const boardDone = res.restartBoardInfo?.doneSeqs ?? null
@@ -1378,7 +1415,7 @@ async function main() {
         await pane.locator('[data-member-row="w1"]').waitFor({ state: 'visible', timeout: 15_000 })
         const rowsShot = await captureMembersRows(page, pane, 'members-w1-w2-after-restart.png')
         summary.restart_state = {
-          w2_overview_attention_text: attnText,
+          w2_overview_line_text: lineText,
           w2_members_status: w2.statusText,
           w2_members_data_status: w2.dataStatus,
           w2_members_tip_text: w2Tip,
@@ -1386,7 +1423,7 @@ async function main() {
           board_done_post_count: boardDone.length,
           capture: { filename: rowsShot.filename, sha256: rowsShot.sha256 },
         }
-        return `overview=${JSON.stringify(attnText)} members_tip=${JSON.stringify(w2Tip)} done_posts=0 shot=${rowsShot.filename}`
+        return `overview=${JSON.stringify(lineText)} members_tip=${JSON.stringify(w2Tip)} done_posts=0 shot=${rowsShot.filename}`
       })
 
       // Criterion 10: Stopped, not Queued (Alpha w1 Members row & Overview tile never read catalog queued label)
@@ -1526,24 +1563,24 @@ async function main() {
           const feed = document.querySelector('[data-swarm-board-pane] [data-board-feed]')
           if (!feed) return null
           const posts = [...feed.querySelectorAll('article[data-seq]')]
-          const tailSeq = posts.length ? Number(posts[posts.length - 1].getAttribute('data-seq')) : 0
-          if (tailSeq < expSeq) return null
+          const newestSeq = posts.length ? Number(posts[0].getAttribute('data-seq')) : 0
+          if (newestSeq < expSeq) return null
           const scrollHeight = Math.round(feed.scrollHeight)
           const clientHeight = Math.round(feed.clientHeight)
-          const distFromBottom = Math.round(feed.scrollHeight - feed.scrollTop - feed.clientHeight)
-          if (scrollHeight <= clientHeight + 80 || distFromBottom > 24) return null
-          return { tailSeq, scrollHeight, clientHeight, distFromBottom }
+          const distFromNewest = Math.round(feed.scrollTop)
+          if (scrollHeight <= clientHeight + 80 || distFromNewest > 24) return null
+          return { newestSeq, scrollHeight, clientHeight, distFromNewest }
         }, lastSeq)
-      }, 20_000, `Board at bottom showing seq ${lastSeq} with scrollable overflow`)
+      }, 20_000, `Board at the top showing seq ${lastSeq} first with scrollable overflow`)
 
       // Wait past read-mark dwell and verify localStorage key recorded lastSeq
       const markRecorded = await waitUntil(async () => {
         const v = await readLocalMark(page)
-        return v === feedGeom.tailSeq ? v : null
-      }, 10_000, `${READ_MARK_KEY} === ${feedGeom.tailSeq}`)
+        return v === feedGeom.newestSeq ? v : null
+      }, 10_000, `${READ_MARK_KEY} === ${feedGeom.newestSeq}`)
 
-      // Scroll to top, append 2 neutral posts, wait past dwell, confirm mark stayed unchanged
-      await scrollFeedToTopAndVerifyAway(page)
+      // Scroll down to the oldest post, append 2 neutral posts, wait past dwell, confirm mark stayed unchanged
+      await scrollFeedToOldestAndVerifyAway(page)
       const p1 = appendAlphaPost('w1', 'Alpha follow-up notice 1.', markRecorded)
       const p2 = appendAlphaPost('coordinator', 'Alpha follow-up notice 2.', p1.seq)
       afterASeq = p2.seq
@@ -1555,8 +1592,8 @@ async function main() {
         }, p2.seq)
       }, 15_000, `Board live poll received seq ${p2.seq}`)
       await page.waitForTimeout(READ_MARK_DWELL_WAIT_MS)
-      const markWhileUp = await readLocalMark(page)
-      assert(markWhileUp === markRecorded, 'unread divider (a) scrolled up', `mark unchanged (${markRecorded})`, JSON.stringify(markWhileUp))
+      const markWhileAway = await readLocalMark(page)
+      assert(markWhileAway === markRecorded, 'unread divider (a) away from the newest post', `mark unchanged (${markRecorded})`, JSON.stringify(markWhileAway))
 
       // Leave to Overview and return to Board
       await clickTabAndVerifySelected(page, pane, 'overview')
@@ -1565,34 +1602,14 @@ async function main() {
       assert(markBeforeReturn === markRecorded, 'unread divider (a) on Overview', `mark=${markRecorded}`, JSON.stringify(markBeforeReturn))
 
       await clickTabAndVerifySelected(page, pane, 'board')
-      const dividerInfo = await waitUntil(async () => {
-        return page.evaluate(() => {
-          const feed = document.querySelector('[data-swarm-board-pane] [data-board-feed]')
-          const div = feed?.querySelector('[data-unread-divider]')
-          if (!div) return null
-          const next = div.nextElementSibling
-          const nextSeq = next?.getAttribute('data-seq') ? Number(next.getAttribute('data-seq')) : null
-          return {
-            present: true,
-            text: (div.textContent || '').replace(/\s+/g, ' ').trim(),
-            nextTag: next?.tagName?.toLowerCase() || null,
-            nextSeq,
-          }
-        })
-      }, 10_000, '[data-unread-divider] after returning from Overview')
-
-      assert(
-        dividerInfo.nextTag === 'article' && dividerInfo.nextSeq === p1.seq,
-        'unread divider (a) placement',
-        `directly before article[data-seq="${p1.seq}"] (first seq > ${markRecorded})`,
-        JSON.stringify(dividerInfo),
-      )
+      const dividerInfo = await waitForUnreadDivider(page, 'after returning from Overview')
+      assertDividerPlacement(dividerInfo, 'unread divider (a) placement', p1.seq, markRecorded)
 
       await ensureDividerVisibleForCapture(page)
       const shot = await capturePane(page, pane, 'unread-divider-tab-return.png', {
         shell: 'redesign',
         tab: 'board',
-        description: `Unread divider after Overview round-trip before #${p1.seq} (mark=${markRecorded})`,
+        description: `Unread divider after Overview round-trip between unread #${p1.seq} and read #${markRecorded}`,
       })
       summary.unread_divider = {
         appended_initial_count: 30,
@@ -1601,29 +1618,30 @@ async function main() {
         feed_client_height: feedGeom.clientHeight,
         tab_return: {
           mark_recorded: markRecorded,
-          mark_while_scrolled_up: markWhileUp,
+          mark_while_away: markWhileAway,
           mark_before_return: markBeforeReturn,
           appended_seqs: [p1.seq, p2.seq],
           divider_present: true,
           divider_text: dividerInfo.text,
-          first_unread_seq: dividerInfo.nextSeq,
+          oldest_unread_seq: dividerInfo.above.seq,
+          newest_read_seq: dividerInfo.below.seq,
           file: shot.filename,
           sha256: shot.sha256,
         },
       }
-      return `mark=${markRecorded} (unchanged while scrolled up) divider_before=#${dividerInfo.nextSeq} shot=${shot.filename}`
+      return `mark=${markRecorded} (unchanged while away) divider_between=#${dividerInfo.above.seq}/#${dividerInfo.below.seq} shot=${shot.filename}`
     })
 
     // Criterion 11(b): Separately close the pane and reopen from command palette
     await runCheck('pane_unread_divider_reopen', async () => {
-      // Advance read mark to afterASeq at bottom first so (b) checks tab-place retention independently
+      // Advance read mark to afterASeq at the newest edge (the top) first so (b) checks tab-place retention independently
       const latestBtn = pane.locator('[data-jump-latest]').first()
       if ((await latestBtn.count()) > 0 && (await latestBtn.isVisible())) {
         await latestBtn.click()
       } else {
         await page.evaluate(() => {
           const feed = document.querySelector('[data-swarm-board-pane] [data-board-feed]')
-          if (feed) feed.scrollTop = feed.scrollHeight
+          if (feed) feed.scrollTop = 0
         })
       }
       const markRecorded = await waitUntil(async () => {
@@ -1631,7 +1649,7 @@ async function main() {
         return v === afterASeq ? v : null
       }, 10_000, `${READ_MARK_KEY} === ${afterASeq} before close/reopen`)
 
-      await scrollFeedToTopAndVerifyAway(page)
+      await scrollFeedToOldestAndVerifyAway(page)
       const p3 = appendAlphaPost('w1', 'Alpha reopen notice 1.', markRecorded)
       const p4 = appendAlphaPost('coordinator', 'Alpha reopen notice 2.', p3.seq)
 
@@ -1642,8 +1660,8 @@ async function main() {
         }, p4.seq)
       }, 15_000, `Board live poll received seq ${p4.seq}`)
       await page.waitForTimeout(READ_MARK_DWELL_WAIT_MS)
-      const markWhileUp = await readLocalMark(page)
-      assert(markWhileUp === markRecorded, 'unread divider (b) scrolled up', `mark unchanged (${markRecorded})`, JSON.stringify(markWhileUp))
+      const markWhileAway = await readLocalMark(page)
+      assert(markWhileAway === markRecorded, 'unread divider (b) away from the newest post', `mark unchanged (${markRecorded})`, JSON.stringify(markWhileAway))
 
       // Close pane and reopen from command palette
       await closeSwarmPane(page, pane)
@@ -1655,47 +1673,28 @@ async function main() {
       await setPaneWidth(page, pane, TARGET_PANE_WIDTH)
       await clickTabAndVerifySelected(page, pane, 'board')
 
-      const dividerInfo = await waitUntil(async () => {
-        return page.evaluate(() => {
-          const feed = document.querySelector('[data-swarm-board-pane] [data-board-feed]')
-          const div = feed?.querySelector('[data-unread-divider]')
-          if (!div) return null
-          const next = div.nextElementSibling
-          const nextSeq = next?.getAttribute('data-seq') ? Number(next.getAttribute('data-seq')) : null
-          return {
-            present: true,
-            text: (div.textContent || '').replace(/\s+/g, ' ').trim(),
-            nextTag: next?.tagName?.toLowerCase() || null,
-            nextSeq,
-          }
-        })
-      }, 10_000, '[data-unread-divider] after closing and reopening pane')
-
-      assert(
-        dividerInfo.nextTag === 'article' && dividerInfo.nextSeq === p3.seq,
-        'unread divider (b) placement',
-        `directly before article[data-seq="${p3.seq}"] (first seq > ${markRecorded})`,
-        JSON.stringify(dividerInfo),
-      )
+      const dividerInfo = await waitForUnreadDivider(page, 'after closing and reopening pane')
+      assertDividerPlacement(dividerInfo, 'unread divider (b) placement', p3.seq, markRecorded)
 
       await ensureDividerVisibleForCapture(page)
       const shot = await capturePane(page, pane, 'unread-divider-reopen.png', {
         shell: 'redesign',
         tab: 'board',
-        description: `Unread divider after pane close and palette reopen before #${p3.seq} (mark=${markRecorded})`,
+        description: `Unread divider after pane close and palette reopen between unread #${p3.seq} and read #${markRecorded}`,
       })
       summary.unread_divider.reopen = {
         mark_recorded: markRecorded,
-        mark_while_scrolled_up: markWhileUp,
+        mark_while_away: markWhileAway,
         mark_before_reopen: markBeforeReopen,
         appended_seqs: [p3.seq, p4.seq],
         divider_present: true,
         divider_text: dividerInfo.text,
-        first_unread_seq: dividerInfo.nextSeq,
+        oldest_unread_seq: dividerInfo.above.seq,
+        newest_read_seq: dividerInfo.below.seq,
         file: shot.filename,
         sha256: shot.sha256,
       }
-      return `mark=${markRecorded} (unchanged while scrolled up) divider_before=#${dividerInfo.nextSeq} shot=${shot.filename}`
+      return `mark=${markRecorded} (unchanged while away) divider_between=#${dividerInfo.above.seq}/#${dividerInfo.below.seq} shot=${shot.filename}`
     })
   } finally {
     if (session) await session.close()

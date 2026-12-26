@@ -105,15 +105,15 @@ test('Load earlier with folding long posts keeps mid-feed reading post anchored 
   )
 })
 
-test('Load earlier from scrollTop = 0 keeps post #4 at its offset after prepended long posts fold', async () => {
+test('Load earlier from the older edge keeps post #4 at its offset after appended long posts fold', async () => {
   const { pane } = await openPrependBoard()
   const feed = requireEl(pane, '[data-board-feed]')
 
-  await scrollFeed(pane, 0)
-  assert.equal(feed.scrollTop, 0)
+  await scrollFeed(pane, feed.scrollHeight - feed.clientHeight)
+  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight)
 
   const offsetBefore = offsetInFeed(pane, 4)
-  assert.equal(offsetBefore, 32, 'post #4 sits directly below the 32 px Load earlier wrapper')
+  assert.equal(offsetBefore, 188, 'post #4 sits above the 32 px Load earlier wrapper at the bottom')
 
   await click(button(pane, 'Load earlier'))
 
@@ -123,23 +123,25 @@ test('Load earlier from scrollTop = 0 keeps post #4 at its offset after prepende
   assert.equal(
     offsetInFeed(pane, 4),
     offsetBefore,
-    'post #4 keeps its 32 px offset after prepended long posts fold',
+    'post #4 keeps its offset after appended long posts fold',
   )
 })
 
-test('Load earlier scrolled near the bottom keeps reading post anchored when fold shrinkage clamps scrollHeight', async () => {
+test('Load earlier scrolled near the newest edge keeps reading post anchored when older folds enter and top rows leave', async () => {
   const { pane } = await openPrependBoard()
   const feed = requireEl(pane, '[data-board-feed]')
 
-  // 300 px above maxTop: outside NEAR_BOTTOM_PX (24 px), #201..#203 sit below the viewport
-  // so they can leave under the 200-post window, and #197 lands 60 px above Commit 1's maxTop
-  // so 600 px of Commit 2 fold shrinkage still drops maxTop below Commit 1's scrollTop.
-  const maxTopBefore = feed.scrollHeight - feed.clientHeight
-  await scrollFeed(pane, maxTopBefore - 300)
-  assert.equal(hasButton(pane, 'Latest'), true, 'viewer is scrolled up from bottom')
-
-  const offsetBefore = offsetInFeed(pane, 197)
-  assert.equal(offsetBefore, 40, 'post #197 sits in view 40 px below the top of the feed')
+  // 300 px below the newest edge (outside NEAR_BOTTOM_PX): #201..#203 sit above the viewport
+  // and leave under the 200-post window while the older long posts enter at the bottom.
+  await scrollFeed(pane, 300)
+  assert.equal(hasButton(pane, 'Latest'), true, 'viewer is scrolled down from the newest edge')
+  const reader = [...pane.querySelectorAll('[data-seq]')].find(
+    (node) => node.getBoundingClientRect().top >= feed.getBoundingClientRect().top,
+  )
+  if (!reader) throw new Error('missing reading post')
+  const readerSeq = reader.getAttribute('data-seq')
+  const offsetBefore = offsetInFeed(pane, readerSeq)
+  assert.equal(offsetBefore, 20, `post #${readerSeq} sits in view 20 px below the top of the feed`)
 
   await click(button(pane, 'Load earlier'))
 
@@ -147,8 +149,8 @@ test('Load earlier scrolled near the bottom keeps reading post anchored when fol
   assert.equal(foldedState(pane, 2), 'true', 'long post #2 folds')
   assert.equal(foldedState(pane, 3), null, 'short post #3 does not fold')
   assert.equal(
-    offsetInFeed(pane, 197),
+    offsetInFeed(pane, readerSeq),
     offsetBefore,
-    'post #197 keeps its 40 px offset even though fold shrinkage clamped scrollHeight',
+    `post #${readerSeq} keeps its 20 px offset while older folds enter and top rows leave`,
   )
 })

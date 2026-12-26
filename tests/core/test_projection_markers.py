@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 import unittest
@@ -24,54 +25,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 _BACKTICK_SPAN_RE = re.compile(r"`([^`\n]+)`")
 _SWARM_POST_TEXT_RE = re.compile(r'\Aswarm_post\(text="([^"]+)"\)\Z')
 
-# Shared 42-case marker table mirrored in tests/desktop/replay-markers.test.mjs.
-MARKER_CASES: tuple[tuple[str, str, str | None], ...] = (
-    ("done_plain", "[done] parser shipped", DONE_MARKER),
-    ("done_bare", "[done]", DONE_MARKER),
-    ("done_upper", "[DONE] parser shipped", DONE_MARKER),
-    ("done_mixed_case", "[Done] parser shipped", DONE_MARKER),
-    ("done_leading_ws", "  \t[done] parser shipped", DONE_MARKER),
-    ("done_one_mention", "@coordinator [done] parser shipped", DONE_MARKER),
-    ("done_multi_mention_punct", "@coordinator, @rev-1: [done] parser shipped", DONE_MARKER),
-    ("done_mention_colon_nospace", "@coordinator:[done] parser shipped", None),
-    ("done_mention_all", "@all [done] wave complete", DONE_MARKER),
-    ("done_wrap_bold", "**[done]** parser shipped", DONE_MARKER),
-    ("done_wrap_italic_star", "*[done]* parser shipped", DONE_MARKER),
-    ("done_wrap_backtick", "`[done]` parser shipped", DONE_MARKER),
-    ("done_wrap_underscore", "_[done]_ parser shipped", DONE_MARKER),
-    ("done_mention_and_wrap", "  @Coordinator, @rev-1: **[DONE]** parser shipped", DONE_MARKER),
-    ("done_system_close", "[done] Swarm closed: all checks green", DONE_MARKER),
-    ("checkpoint_plain", "[checkpoint] slice 1 ready", CHECKPOINT_MARKER),
-    ("checkpoint_mention_wrap", "@coordinator: `[CHECKPOINT]` part 1/2", CHECKPOINT_MARKER),
-    (
-        "live_multiline_checkpoint_then_done",
-        "[checkpoint] ouro parte 1/2\n[done] @coordinator ouro.psv ok",
-        CHECKPOINT_MARKER,
-    ),
-    ("mid_sentence_done", "Waiting for collectors' [done] posts", None),
-    ("mid_sentence_inline_code", "Waiting for collectors' `[done]` posts", None),
-    ("mid_sentence_checkpoint", "Posting a [checkpoint] soon", None),
-    ("negated_done", "Not [done] yet, comparison pending", None),
-    ("trailing_done", "Wave 1 merged. [done]", None),
-    ("later_line_done", "Progress update\n[done] @coordinator shipped", None),
-    ("later_line_checkpoint", "Progress update\n[checkpoint] part 1", None),
-    ("blank_line_then_done", "\n[done] on line two", DONE_MARKER),
-    ("mention_newline_done", "@coordinator\n[done] on line two", DONE_MARKER),
-    ("inline_code_example_at_start", "`[done] @coordinator ouro.psv` is the example", None),
-    ("fenced_code_done", "```\n[done] shipped\n```", None),
-    ("quoted_double_done", '"[done]" is the completion marker', None),
-    ("blockquote_done", "> [done] quoted previous post", None),
-    ("mismatched_wrapper", "**[done]* mismatched", None),
-    ("unclosed_wrapper", "**[done] unclosed", None),
-    ("mention_without_sep", "@coordinator[done] missing space", None),
-    ("email_prefix_done", "user@example.com [done] not a mention", None),
-    ("markdown_link_done", "[done](https://example.com) link", None),
-    ("done_mention_semicolon", "@all; [done] shipped", DONE_MARKER),
-    ("done_mention_nbsp", "@coordinator\u00a0[done]", DONE_MARKER),
-    ("done_mention_newline_shipped", "@coordinator\n[done] shipped", DONE_MARKER),
-    ("checkpoint_multi_mention", "@a, @b: [checkpoint] part 1", CHECKPOINT_MARKER),
-    ("unicode_long_s_mention", "@\u017fam [done]", None),
-    ("unicode_kelvin_checkpoint", "[chec\u212apoint]", None),
+# The marker table that tests/desktop/replay-markers.test.mjs reads too.
+MARKER_CASES: tuple[tuple[str, str, str | None], ...] = tuple(
+    (row["case"], row["text"], row["marker"])
+    for row in json.loads(
+        (REPO_ROOT / "tests" / "fixtures" / "opening-markers.json").read_text(encoding="utf-8")
+    )["cases"]
 )
 
 _STATUS_BY_MARKER: dict[str | None, tuple[str, str]] = {
@@ -123,7 +82,10 @@ class TestProjectionMarkers(unittest.TestCase):
                 title=f"Marker {case_id}",
                 lead_session_id=f"lead-{case_id}",
                 lead_conversation_id=f"conv-{case_id}",
-                members=(MemberSpec(name="impl-1", role="worker", brief=brief),),
+                members=(
+                    MemberSpec(name="impl-1", role="worker", brief=brief),
+                    *(MemberSpec(name=name, role="scout") for name in ("rev-1", "a", "b")),
+                ),
             )
         )
         return swarm.id

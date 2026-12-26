@@ -70,7 +70,7 @@ test('scope change during a held jump (chip, search, Posts) cancels landing and 
     await ctrl.releaseAll()
     assert.equal(absent(pane, '[data-focused="true"]'), true, `${label}: cancelled jump never focuses`)
     assert.equal(absent(pane, '[data-seq="3"]'), true, `${label}: window stays on newest posts, not #3`)
-    assert.equal(shownSeqs(pane).at(-1), 230, `${label}: newest matching post #230 shown`)
+    assert.equal(shownSeqs(pane)[0], 230, `${label}: newest matching post #230 shown`)
     assert.equal(jumpNotice(pane).present, false, `${label}: no notice`)
     await teardown()
   }
@@ -128,7 +128,7 @@ test('tab switch and Swarm switch during a held jump cancel it without landing, 
     assert.deepEqual(messagesCalls(env), [], 'Swarm switch stopped further jump paging')
     assert.equal(req(pane, '[data-tab="overview"]').getAttribute('aria-selected'), 'true', 'stays on Beta Overview')
     await click(req(pane, '[data-tab="board"]'))
-    assert.deepEqual(shownSeqs(pane), [1, 2, 3], 'Beta Board intact')
+    assert.deepEqual(shownSeqs(pane), [3, 2, 1], 'Beta Board intact')
     assert.equal(absent(pane, '[data-focused="true"]'), true, 'no cross-Swarm landing')
     assert.equal(jumpNotice(pane).present, false, 'no cross-Swarm notice')
   }

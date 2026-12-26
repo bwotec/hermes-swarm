@@ -37,17 +37,30 @@ class TestSummarySteps(HookTestCase):
         self.assertTrue(res["ok"], res)
         return int(res["seq"])
 
+    def lead_turn_rows(self, sid: str) -> int:
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE swarm_id = ? AND action = 'lead_turn'", (sid,)
+            ).fetchone()
+            return int(row[0])
+
     def stable_context(self, sid: str) -> str:
-        before = self.dump()
+        turns_before = self.lead_turn_rows(sid)
         cursor_before = self.core().get_cursor(sid, "coordinator")
         assert cursor_before is not None
         (first_res,) = self.ctx.fire("pre_llm_call", **pre_llm_call_payload(session_id=LEAD))
         self.assertIsInstance(first_res, dict, first_res)
         first: str = first_res["context"]
         self.assertLessEqual(len(first), 800)
+        after_first = self.dump()
+        turns_after_first = self.lead_turn_rows(sid)
+        self.assertLessEqual(turns_after_first - turns_before, 1)
+        if turns_after_first > turns_before:
+            self.assertTrue(first.splitlines()[0].endswith(" needs you:"))
         (second_res,) = self.ctx.fire("pre_llm_call", **pre_llm_call_payload(session_id=LEAD))
         self.assertEqual(second_res, first_res)
-        self.assertEqual(self.dump(), before)
+        self.assertEqual(self.dump(), after_first)
+        self.assertEqual(self.lead_turn_rows(sid), turns_after_first)
         cursor_after = self.core().get_cursor(sid, "coordinator")
         assert cursor_after is not None
         self.assertEqual(cursor_after.last_read_seq, cursor_before.last_read_seq)
@@ -87,7 +100,8 @@ class TestSummarySteps(HookTestCase):
         self.assertTrue(
             resume_line.startswith(
                 f"- Stopped with unread mentions; resume with @{cause} #{seq}: "
-                'delegate_task(action="continue", subagent_id="sa-08-abcdef")'
+                'delegate_task(action="continue", subagent_id="sa-08-abcdef", '
+                'message="<next instruction>")'
             ),
             resume_line,
         )
@@ -118,7 +132,8 @@ class TestSummarySteps(HookTestCase):
         self.assertTrue(
             resume_line.startswith(
                 f"- Stopped with unread mentions; resume with @{cause} #{seq}: "
-                'delegate_task(action="continue", subagent_id="sa-08-abcdef")'
+                'delegate_task(action="continue", subagent_id="sa-08-abcdef", '
+                'message="<next instruction>")'
             ),
             resume_line,
         )
@@ -147,14 +162,18 @@ class TestSummarySteps(HookTestCase):
         )
 
         self.start_member(sid, "rev-1", "sa-1-rev", "cs-rev-2")
-        with closing(sqlite3.connect(self.db_path)) as conn:
-            conn.execute(
-                "UPDATE members SET run_state = 'starting' WHERE swarm_id = ? AND name = 'rev-1'", (sid,)
-            )
-            conn.commit()
-        self.assert_why(
-            self.stable_context(sid), f"- Why: unanswered_question #{seq}; next: @rev-1 has to answer."
+        rev = self.core().get_member(sid, "rev-1")
+        assert rev is not None
+        self.assertEqual((rev.run_state, rev.child_session_id), ("running", "cs-rev-2"))
+        status = self.ctx.call_as_lead(
+            "swarm_admin", {"action": "status", "detail": "full"}, session_id=LEAD, conversation_id=LEAD_CONV
         )
+        self.assertFalse(status["stalled"])
+        self.assertNotIn("stall", status)
+        rev_row = next(row for row in status["roster"] if row["name"] == "rev-1")
+        self.assertEqual((rev_row["run_state"], rev_row["run_open"]), ("running", True))
+        (summary_res,) = self.ctx.fire("pre_llm_call", **pre_llm_call_payload(session_id=LEAD))
+        self.assertIsNone(summary_res)
 
     def test_no_activity_step_plain_and_with_retired_open_run(self) -> None:
         sid = self.start_named("impl-1", "rev-1")

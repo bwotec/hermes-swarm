@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { absent, button, cleanup, click, member, openPane, setup, textOf } from './harness.mjs'
+import { absent, assertNoRawCodeOf, cleanup, member, openOverview, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
@@ -30,24 +30,7 @@ const STALL_COPY = {
 const ALL_CODES = [...Object.keys(STALL_COPY.en), 'brand_new_code', 'mystery_code', 'idle_unfinished_work']
 const baseStall = (reason, extra = {}) => ({ stalled: true, reason, idle_seconds: 900, threshold_seconds: 600, last_activity_at: 1, ...extra })
 
-async function openOverview(swarm, options = {}) {
-  const env = await setup({ ...options, swarms: [{ id: 'sw1', title: 'Ship', ...swarm }] })
-  const pane = await openPane(env)
-  await click(button(pane, /Ship/))
-  await env.tick()
-  return { env, pane }
-}
-
-function assertNoRawCode(root, label) {
-  const text = textOf(root)
-  for (const code of ALL_CODES) {
-    if (code !== 'unknown') assert.equal(text.includes(code), false, `${label}: raw "${code}" in text`)
-    for (const el of [root, ...root.querySelectorAll('*')]) {
-      assert.notEqual(textOf(el), code, `${label}: bare raw "${code}"`)
-      for (const a of ['title', 'aria-label', 'data-tip']) assert.equal((el.getAttribute(a) ?? '').includes(code), false, `${label}: raw "${code}" in ${a}`)
-    }
-  }
-}
+const assertNoRawCode = (root, label) => assertNoRawCodeOf(ALL_CODES, root, label)
 
 test('all 7 Stall reasons plus out-of-list and missing reasons render exact EN and pt-BR sentences with no raw codes', async () => {
   const cases = [

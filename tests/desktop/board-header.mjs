@@ -7,8 +7,9 @@ export const roster = [
   member('verifier', { role: 'verifier' }),
 ]
 
+/** Handles that do not end in a number, so the route shows each of them. */
 export const namedRecipients = (count) =>
-  Array.from({ length: count }, (_, i) => `m-${String(i + 1).padStart(2, '0')}`)
+  Array.from({ length: count }, (_, i) => `m-${String(i + 1).padStart(2, '0')}-x`)
 
 export function el(root, selector) {
   const node = root.querySelector(selector)
@@ -18,8 +19,8 @@ export function el(root, selector) {
 
 export const postOf = (pane, seq) => el(pane, `[data-seq="${seq}"]`)
 
-export async function openBoard(posts, { language = 'en', members = roster, mutatePosts } = {}) {
-  const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', members, posts }] })
+export async function openBoard(posts, { language = 'en', members = roster, mutatePosts, now } = {}) {
+  const env = await setup({ language, now, swarms: [{ id: 'sw1', title: 'Ship', members, posts }] })
   mutatePosts?.(env.backend.swarm('sw1').posts)
   const pane = await openPane(env)
   await click(button(pane, /Ship/))

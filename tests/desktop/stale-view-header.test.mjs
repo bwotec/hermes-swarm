@@ -73,7 +73,9 @@ test('first three transient list failures stay Connecting with an alert until th
     return orig(reqPath, opts)
   }
   const pane = await mountPaneDirect(env)
-  for (const timer of env.liveTimeouts()) timer.live = false
+  // The startup reads run (the pane shows no text until /health settles); their list polls fail too.
+  for (const timer of env.liveTimeouts()) { timer.live = false; await act(async () => { await timer.fn() }) }
+  await settle()
   const poll = env.liveIntervals().find((t) => t.ms !== 250)
   for (let i = 1; i <= 3; i += 1) {
     await act(async () => { await poll.fn() })
@@ -114,9 +116,12 @@ async function checkEndedSwarm(state, enWord, ptWord) {
     if (isListPath(reqPath)) throw err('503', { status: 503, body: { detail: { code: 'db_unavailable' } } })
     return orig(reqPath, opts)
   }
+  await env.advance(1500)
   await env.tick()
+  await env.advance(1500)
   await env.tick()
   assert.equal(absent(pane, '[data-stale-note]'), true, 'two failures do not show stale note yet')
+  await env.advance(1500)
   await env.tick()
 
   assert.equal(liveAttr(pane), state, 'data-live-state stays ended state')

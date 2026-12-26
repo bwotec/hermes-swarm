@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .hermes.advice import Advice
+from .hermes.call_notice import CallNotice
 from .hermes.cli import CLI_DESCRIPTION, CLI_HELP, CLI_NAME, cli_command
 from .hermes.commands import (
     COMMAND_ARGS_HINT,
@@ -12,8 +14,12 @@ from .hermes.commands import (
     COMMAND_NAMES,
     command_handler,
 )
-from .hermes.hooks import PROMPT_SECTION_ID, hook_callbacks, prompt_section
+from .hermes.hooks import PROMPT_SECTION_ID, DispatchGuard, hook_callbacks, prompt_section
+from .hermes.lead_activity import LeadTurnListener
+from .hermes.lead_wake import waking_lead
+from .hermes.live_actions import LiveActionListener
 from .hermes.middleware import register_route_middleware
+from .hermes.open_request_notice import LeadTurns
 from .hermes.skills import skill_specs
 from .hermes.tools import TOOLSET, PendingDirectiveTracker, tool_specs
 
@@ -25,15 +31,27 @@ def register(ctx: Any) -> None:
     resolved on the first tool call or hook event.
     """
     pending_directives = PendingDirectiveTracker()
-    for spec in tool_specs(ctx, pending_directives=pending_directives):
+    guard = DispatchGuard(ctx)
+    turns = LeadTurns()
+    advice = Advice(ctx)
+    for spec in tool_specs(ctx, pending_directives=pending_directives, lead_turns=turns, advice=advice):
+        handler = guard.track(spec.handler) if spec.name == "swarm_admin" else spec.handler
         ctx.register_tool(
             name=spec.name,
             toolset=TOOLSET,
             schema=spec.schema,
-            handler=spec.handler,
+            handler=waking_lead(ctx, handler) if spec.name == "swarm_post" else handler,
             description=spec.description,
         )
-    for hook_name, callback in hook_callbacks(ctx, pending_directives=pending_directives):
+    notice = CallNotice(ctx)
+    lead = LeadTurnListener(ctx, turns)
+    live = LiveActionListener(ctx)
+    for hook_name, callback in hook_callbacks(
+        ctx, guard=guard, pending_directives=pending_directives, lead_turns=turns
+    ):
+        own = live.beside(hook_name, lead.beside(hook_name, callback))
+        ctx.register_hook(hook_name, advice.beside(hook_name, notice.beside(hook_name, own)))
+    for hook_name, callback in (*lead.own_hooks(), *live.own_hooks()):
         ctx.register_hook(hook_name, callback)
     register_route_middleware(ctx)
     ctx.register_system_prompt_section(PROMPT_SECTION_ID, prompt_section(ctx))

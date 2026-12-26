@@ -48,6 +48,7 @@ const EXPECTED_RULES = {
     en: 'The Member stopped and its latest post is a [checkpoint]',
     'pt-BR': 'O Membro parou e a publicação mais recente dele é um [checkpoint]',
   },
+  run_interrupted: { en: 'No sign of life since Hermes started again', 'pt-BR': 'Sem sinal de vida desde que o Hermes reiniciou' },
   run_unconfirmed: {
     en: 'The Run is open but has no recent post',
     'pt-BR': 'A execução está aberta, mas não há publicação recente',
@@ -555,12 +556,12 @@ test('every rule in OVERVIEW_RULES and FALLBACK_RULE from projection.py has its 
   const projectionSource = readFileSync(path.join(REPO, 'swarm_board', 'core', 'projection.py'), 'utf8')
   const { overviewRules, fallbackRule } = extractProjectionRules(projectionSource)
 
-  assert.equal(overviewRules.length, 11, `expected 11 OVERVIEW_RULES, extracted ${overviewRules.length}`)
+  assert.equal(overviewRules.length, 12, `expected 12 OVERVIEW_RULES, extracted ${overviewRules.length}`)
   assert.equal(fallbackRule, 'awaiting_start')
 
   const enumerated = [...overviewRules, fallbackRule]
   assert.equal(new Set(enumerated).size, enumerated.length, 'enumerated rule ids are unique')
-  assert.deepEqual([...enumerated].sort(), Object.keys(EXPECTED_RULES).sort(), 'enumerated ids match the 12-id set')
+  assert.deepEqual([...enumerated].sort(), Object.keys(EXPECTED_RULES).sort(), 'enumerated ids match the 13-id set')
 
   // Inspect MESSAGES.en and MESSAGES['pt-BR'] directly so English fallback can never hide a missing pt-BR entry.
   const missingEn = []
@@ -594,8 +595,11 @@ test('every rule in OVERVIEW_RULES and FALLBACK_RULE from projection.py has its 
     assert.notEqual(MESSAGES['pt-BR'][key], MESSAGES.en[key], `pt-BR ${key} is localized rather than copied from en`)
   }
 
-  // No stray rule.* keys outside OVERVIEW_RULES + FALLBACK_RULE.
-  const expectedKeys = enumerated.map((id) => `rule.${id}`).sort()
+  // No stray rule.* keys outside OVERVIEW_RULES + FALLBACK_RULE and the two rules that only the pane has: a failed Run and
+  // a REJECT that came after the Run, which it shows in place of the rule of the engine.
+  const paneRules = ['run_failed', 'unread_reject']
+  assert.ok(!paneRules.some((id) => enumerated.includes(id)))
+  const expectedKeys = [...enumerated, ...paneRules].map((id) => `rule.${id}`).sort()
   assert.deepEqual(
     Object.keys(MESSAGES.en).filter((k) => k.startsWith('rule.')).sort(),
     expectedKeys,
@@ -609,8 +613,8 @@ test('every rule in OVERVIEW_RULES and FALLBACK_RULE from projection.py has its 
 // -- 2. run_active across Overview/Team, Members, TranscriptPanel; model & preview unchanged ------
 
 for (const [language, modelExpected] of [
-  ['en', 'example/model-fast-1 · Provider: provider-a · Effort: high'],
-  ['pt-BR', 'example/model-fast-1 · Provedor: provider-a · Esforço: high'],
+  ['en', 'Hermes reported example/model-fast-1 · Provider: provider-a · Effort: high'],
+  ['pt-BR', 'O Hermes informou example/model-fast-1 · Provedor: provider-a · Esforço: high'],
 ]) {
   test(`${language}: hovering a Member with explicit rule run_active shows the translated phrase across Overview, Members, and TranscriptPanel without changing model tip or preview title`, async () => {
     const gateway = fakeGateway({ sessionId: 'lead-session' }).child('sa-impl', {
@@ -671,7 +675,7 @@ for (const [language, modelExpected] of [
     // Overview: Lead card status, worker Team tile, Running task glyph, Thread card driving owner.
     assert.equal(leadStatusTip(pane), wantTip, 'Overview Lead status tooltip')
     assert.equal(leadStatusTip(pane)?.includes('run_active'), false, 'Overview Lead tooltip hides raw id')
-    assert.equal(teamTileTip(pane, 'impl-1'), wantTip, 'Overview worker Team tile tooltip')
+    assert.equal(teamTileTip(pane, 'impl-1'), `Worker · @impl-1 · ${wantTip} · ${workerPreview}`, 'Overview worker Team tile tooltip')
 
     const runningRow = pane.querySelector('[data-running-row]')
     assert.equal(runningRow !== null, true, 'Running row rendered')
@@ -759,8 +763,8 @@ for (const language of ['en', 'pt-BR']) {
     const wantDoneRunning = expectedTip(language, EXPECTED_RULES.latest_post_done[language], 'running')
 
     // Overview Team tiles.
-    assert.equal(teamTileTip(pane, 'queued-1'), wantAwaiting, 'Team tile awaiting_start tooltip')
-    assert.equal(teamTileTip(pane, 'done-open'), wantDoneRunning, 'Team tile latest_post_done with running Run')
+    assert.equal(teamTileTip(pane, 'queued-1'), `Worker 2 · @queued-1 · ${wantAwaiting}`, 'Team tile awaiting_start tooltip')
+    assert.equal(teamTileTip(pane, 'done-open'), `Worker 1 · @done-open · ${wantDoneRunning} · Checklist complete`, 'Team tile latest_post_done with running Run')
 
     // Thread cards: thread-0 is driven by queued-1 (not done-open); thread-1 has only unowned queued task -> no tooltip.
     assert.equal(threadStateTip(pane, 'thread-0'), wantAwaiting, 'Thread driving owner uses awaiting_start')
@@ -978,10 +982,10 @@ for (const language of ['en', 'pt-BR']) {
     const actualThread = threadStateTip(pane, 'thread-0')
 
     assert.equal(actualLead, wantLead, 'Overview Lead unknown rule shows raw id')
-    assert.equal(actualTilePill, wantPill, 'Overview Team tile unknown rule shows raw id')
-    assert.equal(actualTileGlyph, wantGlyph, 'Overview Team tile second unknown rule')
-    assert.equal(teamTileTip(pane, 'm-null'), wantEmpty, 'Overview Team tile null rule stays empty')
-    assert.equal(teamTileTip(pane, 'm-undef'), wantEmpty, 'Overview Team tile undefined rule stays empty')
+    assert.equal(actualTilePill, `Worker 1 · @m-unk-pill · ${wantPill}`, 'Overview Team tile unknown rule shows raw id')
+    assert.equal(actualTileGlyph, `Worker 2 · @m-unk-glyph · ${wantGlyph}`, 'Overview Team tile second unknown rule')
+    assert.equal(teamTileTip(pane, 'm-null'), `Worker 3 · @m-null · ${wantEmpty}`, 'Overview Team tile null rule stays empty')
+    assert.equal(teamTileTip(pane, 'm-undef'), `Worker 4 · @m-undef · ${wantEmpty}`, 'Overview Team tile undefined rule stays empty')
     assert.equal(actualThread, wantPill, 'Thread driving owner unknown rule shows raw id')
 
     const threadCard = pane.querySelector('[data-thread-card="thread-0"]')

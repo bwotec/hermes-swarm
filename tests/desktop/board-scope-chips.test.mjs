@@ -1,7 +1,8 @@
 // Member chip counts follow active Member kind + search in one pass, with count title/aria-label.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { absent, button, cleanup, click, member, openPane, select, settle, setup, textOf, type } from './harness.mjs'
+import { absent, button, cleanup, click, member, openPane, settle, setup, textOf, type } from './harness.mjs'
+import { setScopeKind as setKind } from './board-scope.mjs'
 
 afterEach(cleanup)
 
@@ -21,7 +22,6 @@ const chipVal = (pane, name) => textOf(el(pane, `[data-member-chip="${name}"]`))
 const chipNums = (pane) => NAMES.map((n) => Number(chipVal(pane, n)))
 const barNum = (pane) => Number(textOf(el(pane, '[data-board-scope-count]')).match(/^\d+/)?.[0])
 const shownCount = (pane) => pane.querySelectorAll('[data-seq]').length
-const setKind = async (pane, kind) => { await select(el(pane, 'select[data-board-scope-kind]'), kind); await settle() }
 
 async function openBoard(posts, { language = 'en', members = roster, openPanel = true } = {}) {
   const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', members, posts }] })
@@ -76,7 +76,7 @@ for (const [language, labels] of [
     const { pane } = await openBoard(FIXTURE, { language })
     const check = (name, expected) => {
       const chip = el(pane, `[data-member-chip="${name}"]`)
-      assert.deepEqual([chip.getAttribute('title'), chip.getAttribute('aria-label')], [expected, expected], `${language} ${name}`)
+      assert.deepEqual([chip.getAttribute('title').split('\n')[0], chip.getAttribute('aria-label')], [expected, expected], `${language} ${name}`)
     }
     check('impl-1', labels.either4)
     await click(el(pane, '[data-member-chip="impl-1"]'))

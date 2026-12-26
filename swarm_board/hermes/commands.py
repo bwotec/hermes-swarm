@@ -12,9 +12,19 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..core import MAX_READ_LIMIT, SwarmBoard, SwarmBoardError, SwarmRecord
-from .cli import _CONTROL_CHARS, DEFAULT_TAIL, _open_session, _post_line, _Stop
-from .config import PLUGIN_ID, read_settings
-from .tools import _now, _open_board, _profile, _still_running, directive, status_view
+from .cli import (
+    _CONTROL_CHARS,
+    DEFAULT_TAIL,
+    _evidence_text,
+    _needs_you_text,
+    _open_session,
+    _post_line,
+    _Stop,
+)
+from .config import PLUGIN_ID, read_auto_resume, read_settings
+from .status import status_view
+from .tools import _now, _open_board, _profile, _still_running, directive
+from .unfinished_notice import leftover_notice
 
 SKILL_NAMESPACE = PLUGIN_ID  # Hermes names plugin skills "<plugin name>:<skill>"
 # Hermes refuses (returns None for) a name a built-in command already owns; the next one is tried.
@@ -82,8 +92,8 @@ def _status(call: _Call) -> str:
     stall_line = f"Stall: {stall} (idle {view['idle_seconds']}s, threshold {view['stall_minutes']} min)"
     stall_info = view.get("stall")
     if stall_info is not None:
-        evidence = "-" if stall_info["evidence_seq"] is None else f"#{stall_info['evidence_seq']}"
-        needs_you = "yes" if stall_info["needs_you"] else "no"
+        evidence = _evidence_text(stall_info["evidence_seq"])
+        needs_you = _needs_you_text(stall_info["needs_you"])
         stall_line += (
             f"  reason {stall_info['reason']}  evidence {evidence}"
             f"  next {stall_info['next_actor'] or '-'}  needs you {needs_you}"
@@ -93,7 +103,7 @@ def _status(call: _Call) -> str:
         state = "killed (Run still open)" if m["run_state"] == "killed" and m["run_open"] else m["run_state"]
         line = f"  @{m['name']}  {m['role']}  {state}  {m['rule']}  unread {m['unread_mentions']}"
         if m.get("reason") is not None:
-            evidence = "-" if m.get("evidence_seq") is None else f"#{m['evidence_seq']}"
+            evidence = _evidence_text(m.get("evidence_seq"))
             line += f"  reason {m['reason']}  evidence {evidence}  next {m.get('next_actor') or '-'}"
         roster_lines.append(line)
     lines = [
@@ -165,16 +175,21 @@ def _close(call: _Call) -> str:
     closed = board.close_swarm(swarm.id)
     still_running = _still_running(board, closed.id)
     first = f"Closed Swarm {closed.id} with [done] at #{closed.head_seq}."
+    warnings = leftover_notice(
+        board, closed.id, profile=_profile(call.ctx), auto_resume=lambda: read_auto_resume(call.ctx)
+    ).warnings
     if not still_running:
-        return f"{first}\nClosing the Swarm stops no Member."
+        return "\n".join([first, "Closing the Swarm stops no Member.", *warnings])
     lines = [
         first,
         "Closing the Swarm stops no Member. Stop each still-running Member from the Lead:",
     ]
     for item in still_running:
         detail = item["stop_call"] or "no subagent id recorded"
+        if below := item.get("stops_too"):
+            detail += f" (also stops {', '.join(f'@{name}' for name in below)})"
         lines.append(f"  @{item['member']}: {detail}")
-    return "\n".join(lines)
+    return "\n".join([*lines, *warnings])
 
 
 _SUBCOMMANDS: dict[str, Callable[[_Call], str]] = {

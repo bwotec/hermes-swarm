@@ -7,7 +7,7 @@ import unittest
 from contextlib import closing
 from typing import Any
 
-from swarm_board.core import ConflictError, MemberRunRecord, RunBinding
+from swarm_board.core import ConflictError, MemberDispatch, MemberRunRecord, RunBinding
 from tests.hermes.fake_ctx import post_tool_call_payload, subagent_stop_payload
 from tests.hermes.test_hooks import LEAD, LEAD_CONV, HookTestCase, _background
 
@@ -60,6 +60,7 @@ class TestRunStateHooks(HookTestCase):
         goal, t0 = (self.marker("impl-1") if use_marker else "Markerless brief."), self.tick(0)
         self.spawn("sa-0-impl", "child-impl", goal=goal)
         if not use_marker:
+            self.core().record_member_dispatches(self.sid, (MemberDispatch("impl-1", "sa-0-impl"),))
             self.assertTrue(self.checkin("impl-1", "sa-0-impl", "child-impl", swarm_id=self.sid)["ok"])
         t1 = self.tick()
         self.stop("child-impl")
@@ -123,7 +124,7 @@ class TestRunStateHooks(HookTestCase):
         self.tick(10)
         self.assert_stop_noop(("child-impl", "completed"), ("child-impl", "failed"))
 
-    def test_late_stop_after_continue_same_session_ends_only_newest_run(self) -> None:
+    def test_late_stop_after_continue_same_session_ends_only_superseded_run(self) -> None:
         goal, t0 = self.marker("impl-1"), self.tick(0)
         self.spawn("sa-0-impl", "child-impl", goal=goal)
         t1 = self.tick(30)
@@ -131,7 +132,11 @@ class TestRunStateHooks(HookTestCase):
         t2 = self.tick(25)
         self.stop("child-impl")
         got = [(r.started_at, r.ended_at, r.end_status) for r in self.runs()]
-        self.assertEqual(got, [(t0, t1, "unknown"), (t1, t2, "completed")])
+        self.assertEqual(got, [(t0, t1, "completed"), (t1, None, None)])
+        self.assertEqual(self.member_state()[0], "running")
+        own = subagent_stop_payload(parent_session_id=LEAD, child_session_id="child-impl")
+        own["duration_ms"] = (t2 - t1) * 1000
+        self.ctx.fire("subagent_stop", **own)
         self.assertEqual(self.member_state()[0], "stopped")
 
     def test_independent_completions_true_unit_stop_and_missed_stop_continue(self) -> None:
@@ -148,7 +153,9 @@ class TestRunStateHooks(HookTestCase):
         self.delegated(_background("u2c", ["sa-1-rev"]), cont="sa-1-rev")
         self.assertEqual(self.run_deleg("rev-1"), [("u2", t2, "unknown"), ("u2c", None, None)])
         t3 = self.tick(15)
-        self.stop("child-rev")
+        stop = subagent_stop_payload(parent_session_id=LEAD, child_session_id="child-rev")
+        stop["duration_ms"] = 0
+        self.ctx.fire("subagent_stop", **stop)
         self.assertEqual(self.run_deleg("rev-1"), [("u2", t2, "unknown"), ("u2c", t3, "completed")])
 
     def test_independent_completions_false_batch_stop_and_missed_stop_continue(self) -> None:

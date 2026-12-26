@@ -21,6 +21,7 @@ import {
   setup,
   textOf,
   type,
+  readMarkKey,
 } from './harness.mjs'
 import { setScopeFrom } from './board-scope.mjs'
 
@@ -57,8 +58,8 @@ const req = (root, sel) => {
 
 const followOf = (pane) => req(pane, '[data-board-follow]').getAttribute('aria-checked')
 const bottomOf = (feed) => Math.max(0, feed.scrollHeight - feed.clientHeight)
-const realGapOf = (feed) => feed.scrollHeight - feed.scrollTop - feed.clientHeight
-const markOf = (env) => env.ctx.storage.get('readMark.sw1', null)
+const realGapOf = (feed) => feed.scrollTop
+const markOf = (env) => env.ctx.storage.get(readMarkKey(), null)
 const visibleSeqs = (pane) => [...pane.querySelectorAll('[data-seq]')].map((n) => Number(n.getAttribute('data-seq')))
 const rectsOverlap = (a, b) => a.top < b.bottom && b.top < a.bottom
 const clipToRect = (inner, outer) => {
@@ -486,7 +487,7 @@ async function openBoard({
   const pane = await openPane(env)
   await click(button(pane, /Ship/))
   await env.tick()
-  if (savedMark !== null) env.ctx.storage.set('readMark.sw1', savedMark)
+  if (savedMark !== null) env.ctx.storage.set(readMarkKey(), savedMark)
   if (startTab === 'board') {
     await click(req(pane, '[data-tab="board"]'))
     if (openFilters) await click(req(pane, '[data-board-filter-toggle]'))
@@ -520,7 +521,7 @@ function installCenterScrollIntoView() {
 
 test('AC1a: end of feed hides pill; Follow off at max scroll shows docked Resume outside feed and clicking resumes Follow', async () => {
   const { pane, feed } = await openBoard({ posts: makePosts(10), openFilters: true })
-  assert.equal(bottomOf(feed) - feed.scrollTop, 0, 'starts at end of feed')
+  assert.equal(feed.scrollTop, 0, 'starts at end of feed')
   assert.deepEqual(
     {
       follow: followOf(pane),
@@ -536,7 +537,7 @@ test('AC1a: end of feed hides pill; Follow off at max scroll shows docked Resume
   assert.deepEqual(
     {
       follow: followOf(pane),
-      dist: bottomOf(feed) - feed.scrollTop,
+      dist: feed.scrollTop,
       pillAbsent: absent(pane, '[data-jump-latest]'),
       barAbsent: absent(pane, '[data-board-resume-bar]'),
       resumeAbsent: absent(pane, '[data-board-resume]'),
@@ -572,7 +573,7 @@ test('AC1b: pure 80 px threshold hides floating Latest at <= 80 px and shows it 
     [81, true],
     [120, true],
   ]) {
-    await scrollFeed(pane, max - dist)
+    await scrollFeed(pane, dist)
     assert.deepEqual(
       { pillShown: !absent(pane, '[data-jump-latest]'), resumeShown: !absent(pane, '[data-board-resume]') },
       { pillShown: expectPill, resumeShown: false },
@@ -581,7 +582,7 @@ test('AC1b: pure 80 px threshold hides floating Latest at <= 80 px and shows it 
   }
 
   // Follow OFF: Resume stays mounted at EVERY distance; floating Latest uses pure > 80 px (both show together at > 80 px).
-  await scrollFeed(pane, max)
+  await scrollFeed(pane, 0)
   await click(req(pane, '[data-board-follow]'))
   for (const [dist, expectPill] of [
     [0, false],
@@ -592,7 +593,7 @@ test('AC1b: pure 80 px threshold hides floating Latest at <= 80 px and shows it 
     [81, true],
     [80, false],
   ]) {
-    await scrollFeed(pane, max - dist)
+    await scrollFeed(pane, dist)
     assert.deepEqual(
       { pillShown: !absent(pane, '[data-jump-latest]'), resumeShown: !absent(pane, '[data-board-resume]') },
       { pillShown: expectPill, resumeShown: true },
@@ -643,7 +644,7 @@ test('AC1c: #seq jump held state at end shows docked Resume on both short fittin
     })
     await click(req(pane, '[data-stall-pill]'))
     const feed = req(pane, '[data-board-feed]')
-    assert.equal(bottomOf(feed) - feed.scrollTop, 0, 'jump to #12 lands at end of overflowing feed')
+    assert.equal(feed.scrollTop, 0, 'jump to #12 lands at end of overflowing feed')
     assert.equal(absent(pane, '[data-jump-latest]'), true, 'overflowing feed held-at-end hides floating pill')
     assertDockedOutsideFeed(pane, 'Resume')
 
@@ -662,7 +663,7 @@ test('AC1c: #seq jump held state at end shows docked Resume on both short fittin
     await arrive(env, 1)
     assert.deepEqual(
       {
-        atEnd: feed.scrollTop === bottomOf(feed),
+        atEnd: feed.scrollTop === 0,
         pillAbsent: absent(pane, '[data-jump-latest]'),
         barAbsent: absent(pane, '[data-board-resume-bar]'),
       },
@@ -704,7 +705,7 @@ test('AC1d: zero visible posts hides both floating pill and docked Resume while 
   // Search and scope filter with zero hits while scrolled up and with Follow OFF.
   {
     const { pane } = await openBoard({ posts: makePosts(10), openFilters: true })
-    await scrollFeed(pane, 0)
+    await scrollFeed(pane, 10_000)
     await click(req(pane, '[data-board-follow]'))
     assert.equal(absent(pane, '[data-jump-latest]'), false, 'precondition: floating pill shown when scrolled up')
 
@@ -806,7 +807,7 @@ test('AC2: fixed-size geometry at max scroll has zero intersection with last pos
         barTopEqualsFeedBottom: barRect.top === feedRect.bottom,
         barBottomEqualsWrap: barRect.bottom === 300,
         outsideFeedViewport: !rectsOverlap(feedRect, barRect) && !rectsOverlap(feedRect, btnRect),
-        lastBottomInsideFeed: lastRect.bottom <= feedRect.bottom,
+        lastTopInsideFeed: lastRect.top >= feedRect.top,
         overlapsBar: rectsOverlap(visibleLastRect, barRect),
         overlapsBtn: rectsOverlap(visibleLastRect, btnRect),
       },
@@ -819,7 +820,7 @@ test('AC2: fixed-size geometry at max scroll has zero intersection with last pos
         barTopEqualsFeedBottom: true,
         barBottomEqualsWrap: true,
         outsideFeedViewport: true,
-        lastBottomInsideFeed: true,
+        lastTopInsideFeed: true,
         overlapsBar: false,
         overlapsBtn: false,
       },
@@ -844,12 +845,12 @@ test('AC2: fixed-size geometry at max scroll has zero intersection with last pos
 
     // Expand tall 25-line last post and scroll to max scroll.
     await click(req(pane, '[data-seq="10"] [data-post-fold="more"]'))
-    await scrollFeed(pane, 10_000)
+    await scrollFeed(pane, 0)
     assert.equal(req(pane, '[data-seq="10"]').getBoundingClientRect().height >= 500, true, 'expanded #10 is tall')
     assertDockedGeometry(pane, feed, 'Follow OFF tall expanded')
 
-    // Scroll > 80 px up with Follow OFF: docked bar stays below feed AND floating pill renders above it without overlapping.
-    await scrollFeed(pane, 0)
+    // Scroll > 80 px away from newest with Follow OFF: docked bar stays below feed AND floating pill renders above it without overlapping.
+    await scrollFeed(pane, 10_000)
     assertDockedOutsideFeed(pane, 'Resume')
     const pill = req(pane, '[data-jump-latest]')
     const bar = req(pane, '[data-board-resume-bar]')
@@ -882,9 +883,9 @@ test('AC2: fixed-size geometry at max scroll has zero intersection with last pos
       'Follow OFF scrolled > 80 px away shows both floating Latest and docked Resume without overlapping',
     )
 
-    // Click Latest to resume Follow ON, then scroll > 80 px up: floating pill only, docked bar absent.
+    // Click Latest to resume Follow ON, then scroll > 80 px away: floating pill only, docked bar absent.
     await click(pill)
-    await scrollFeed(pane, 0)
+    await scrollFeed(pane, 10_000)
     assert.deepEqual(
       {
         follow: followOf(pane),
@@ -904,11 +905,11 @@ test('AC2: fixed-size geometry at max scroll has zero intersection with last pos
     const { pane } = await openBoard({ posts, stall, flexLayout: flex, startTab: 'overview' })
     await click(req(pane, '[data-stall-pill]'))
     const feed = req(pane, '[data-board-feed]')
-    await scrollFeed(pane, 10_000)
+    await scrollFeed(pane, 0)
     assertDockedGeometry(pane, feed, 'Held folded')
 
     await click(req(pane, '[data-seq="10"] [data-post-fold="more"]'))
-    await scrollFeed(pane, 10_000)
+    await scrollFeed(pane, 0)
     assertDockedGeometry(pane, feed, 'Held tall expanded')
   }
 })
@@ -1001,7 +1002,7 @@ test('AC3: EN and pt-BR visible labels, label-in-name aria-labels, and singular/
     }
     await teardown()
 
-    // 3. Docked Resume on overflowing feed after End key while held with 3 arrivals.
+    // 3. Overflowing feed held with 3 arrivals: the keyboard's way to the newest post ends the hold.
     {
       const stall = { stalled: true, reason: 'no_activity', idle_seconds: 900, threshold_seconds: 600, last_activity_at: 1 }
       const { env, pane } = await openBoard({
@@ -1018,22 +1019,17 @@ test('AC3: EN and pt-BR visible labels, label-in-name aria-labels, and singular/
       assert.deepEqual(
         { text: pillText, ariaLabel: pillAria, startsWithVisible: pillAria.startsWith(pillText) },
         { text: spec.pill[2][0], ariaLabel: spec.pill[2][1], startsWithVisible: true },
-        `${spec.language} overflowing held arrivals show floating pill before End`,
+        `${spec.language} overflowing held arrivals show floating pill before Home`,
       )
       const feed = req(pane, '[data-board-feed]')
       await act(async () => {
-        feed.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+        feed.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
       })
-      await scrollFeed(pane, bottomOf(feed))
-      assert.equal(absent(pane, '[data-jump-latest]'), true, `${spec.language} End while held hides floating pill`)
-      assertDockedOutsideFeed(pane, spec.docked[2][0])
-      const btn = req(pane, '[data-board-resume]')
-      const btnText = textOf(btn)
-      const btnAria = btn.getAttribute('aria-label') ?? ''
+      await scrollFeed(pane, 0)
       assert.deepEqual(
-        { text: btnText, ariaLabel: btnAria, startsWithVisible: btnAria.startsWith(btnText) },
-        { text: spec.docked[2][0], ariaLabel: spec.docked[2][1], startsWithVisible: true },
-        `${spec.language} End while held shows docked Resume with 3-new count`,
+        [absent(pane, '[data-jump-latest]'), absent(pane, '[data-board-resume]')],
+        [true, true],
+        `${spec.language} Home while held needs neither the floating pill nor the docked Resume`,
       )
     }
     await teardown()
@@ -1055,7 +1051,7 @@ test('AC4: clicking floating Latest or docked Resume never changes active search
 
   const filterState = () => ({
     query: req(pane, '[data-board-search]').value,
-    scopeKind: req(pane, '[data-board-scope-kind]').value,
+    scopeKind: req(pane, '[data-board-list][aria-pressed="true"]').getAttribute('data-board-list'),
     chipPressed: req(pane, '[data-member-chip="verifier"]').getAttribute('aria-pressed'),
     scopeBarAbsent: absent(pane, '[data-board-scope-bar]'),
     seqs: visibleSeqs(pane),
@@ -1065,7 +1061,7 @@ test('AC4: clicking floating Latest or docked Resume never changes active search
     scopeKind: 'from',
     chipPressed: 'true',
     scopeBarAbsent: false,
-    seqs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    seqs: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
   }
   assert.deepEqual(filterState(), expected, 'precondition: search, From @verifier scope, and member chip active')
   assert.equal(bottomOf(feed) > 80, true, 'precondition: filtered feed overflows past 80px')
@@ -1075,7 +1071,7 @@ test('AC4: clicking floating Latest or docked Resume never changes active search
   assert.equal(absent(pane, '[data-jump-latest]'), false, 'floating pill shown when scrolled > 80px away')
   await click(req(pane, '[data-jump-latest]'))
   assert.deepEqual(
-    { atEnd: feed.scrollTop === bottomOf(feed), follow: followOf(pane), pillAbsent: absent(pane, '[data-jump-latest]') },
+    { atEnd: feed.scrollTop === 0, follow: followOf(pane), pillAbsent: absent(pane, '[data-jump-latest]') },
     { atEnd: true, follow: 'true', pillAbsent: true },
     'floating Latest jumped to bottom and kept Follow ON',
   )
@@ -1118,7 +1114,7 @@ test('State-driven bar rule: scrolling across 80/81/82/83/120 px with Follow off
     [80, false],
     [0, false],
   ]) {
-    await scrollFeed(pane, bottomOf(feed) - dist)
+    await scrollFeed(pane, dist)
     assert.deepEqual(
       {
         realGap: realGapOf(feed),
@@ -1143,7 +1139,7 @@ test('State-driven bar rule: scrolling across 80/81/82/83/120 px with Follow off
     [81, true],
     [80, false],
   ]) {
-    await scrollFeed(pane, bottomOf(feed) - dist)
+    await scrollFeed(pane, dist)
     transitions.reset()
     for (let pass = 1; pass <= 3; pass += 1) {
       await scrollFeed(pane, feed.scrollTop)
@@ -1177,8 +1173,8 @@ test('Single 80 px threshold at 50 px from end: both Follow off and held #seq ju
     const { pane, feed } = await openBoard({ posts: makePosts(10), openFilters: true })
     const max = bottomOf(feed)
     await click(req(pane, '[data-board-follow]'))
-    await scrollFeed(pane, max - 50)
-    assert.equal(bottomOf(feed) - feed.scrollTop, 50, 'Follow off positioned exactly 50 px from end')
+    await scrollFeed(pane, 50)
+    assert.equal(feed.scrollTop, 50, 'Follow off positioned exactly 50 px from end')
     assert.deepEqual(
       {
         follow: followOf(pane),
@@ -1195,7 +1191,7 @@ test('Single 80 px threshold at 50 px from end: both Follow off and held #seq ju
     assert.deepEqual(
       {
         follow: followOf(pane),
-        dist: bottomOf(feed) - feed.scrollTop,
+        dist: feed.scrollTop,
         pillAbsent: absent(pane, '[data-jump-latest]'),
         barAbsent: absent(pane, '[data-board-resume-bar]'),
       },
@@ -1211,11 +1207,11 @@ test('Single 80 px threshold at 50 px from end: both Follow off and held #seq ju
     const posts = makePosts(10, (seq) => (seq === 10 ? { author: 'coordinator', text: 'see #9' } : null))
     const { env, pane, feed } = await openBoard({
       posts,
-      layout: { clientHeight: 300, postHeight: 175 },
+      layout: { clientHeight: 300, postHeight: 50 },
       savedMark: 1,
     })
     await click(req(pane, '[data-seq="10"] [data-seq-ref="9"]'))
-    assert.equal(bottomOf(feed) - feed.scrollTop, 50, '#seq jump to #9 lands exactly 50 px from end')
+    assert.equal(feed.scrollTop, 50, '#seq jump to #9 lands exactly 50 px from end')
     assert.equal(absent(pane, '[data-jump-latest]'), true, 'held jump at 50 px hides floating pill')
     assertDockedOutsideFeed(pane, 'Resume')
 
@@ -1225,7 +1221,7 @@ test('Single 80 px threshold at 50 px from end: both Follow off and held #seq ju
     await click(req(pane, '[data-board-resume]'))
     assert.deepEqual(
       {
-        dist: bottomOf(feed) - feed.scrollTop,
+        dist: feed.scrollTop,
         pillAbsent: absent(pane, '[data-jump-latest]'),
         barAbsent: absent(pane, '[data-board-resume-bar]'),
       },
@@ -1256,7 +1252,7 @@ test('Failure A (nearly fitting feed): scrolling to #1, #7 -> #1 jump, and 4-row
       )
 
       const transitions = watchControlTransitions(pane)
-      await scrollFeed(pane, 0)
+      await scrollFeed(pane, feed.scrollHeight - feed.clientHeight)
       const firstRect = req(pane, '[data-seq="1"]').getBoundingClientRect()
       const feedRect = feed.getBoundingClientRect()
       assert.deepEqual(
@@ -1268,8 +1264,8 @@ test('Failure A (nearly fitting feed): scrolling to #1, #7 -> #1 jump, and 4-row
           pillShown: !absent(pane, '[data-jump-latest]'),
           barShown: !absent(pane, '[data-board-resume-bar]'),
         },
-        { scrollTop: 0, firstTop: 0, realGap: 98, clientHeight: 357, pillShown: true, barShown: true },
-        'scrolling to #1 keeps scrollTop=0, #1 fully visible at top=0, Resume docked, and Latest shown',
+        { scrollTop: 98, firstTop: 292, realGap: 98, clientHeight: 357, pillShown: true, barShown: true },
+        'scrolling to #1 keeps scrollTop=98, #1 fully visible at the bottom edge, Resume docked, and Latest shown',
       )
       assertDockedOutsideFeed(pane, 'Resume')
 
@@ -1290,7 +1286,7 @@ test('Failure A (nearly fitting feed): scrolling to #1, #7 -> #1 jump, and 4-row
             pillShown: !absent(pane, '[data-jump-latest]'),
             barShown: !absent(pane, '[data-board-resume-bar]'),
           },
-          { scrollTop: 0, firstTop: 0, realGap: 98, clientHeight: 357, pillShown: true, barShown: true },
+          { scrollTop: 98, firstTop: 292, realGap: 98, clientHeight: 357, pillShown: true, barShown: true },
           `near-fit #1 pass ${pass}/10: stays at scrollTop=0 with #1 unclipped and both controls shown`,
         )
       }
@@ -1339,8 +1335,8 @@ test('Failure A (nearly fitting feed): scrolling to #1, #7 -> #1 jump, and 4-row
             mark: markOf(env),
           },
           {
-            scrollTop: 0,
-            firstTop: 0,
+            scrollTop: 98,
+            firstTop: 292,
             firstUnclipped: true,
             realGap: 98,
             clientHeight: 357,
@@ -1387,14 +1383,14 @@ test('Failure A (nearly fitting feed): scrolling to #1, #7 -> #1 jump, and 4-row
           mark: markOf(env),
         },
         {
-          scrollTop: 0,
+          scrollTop: 100,
           realGap: 100,
           clientHeight: 400,
           pillText: 'Latest · 1 new',
           resumeText: 'Resume · 1 new',
           mark: 4,
         },
-        '5th 100 px arrival leaves scrollTop=0, g=100, and shows both Latest · 1 new and Resume · 1 new',
+        '5th 100 px arrival leaves scrollTop=100, g=100, and shows both Latest · 1 new and Resume · 1 new',
       )
       assertDockedOutsideFeed(pane, 'Resume · 1 new')
 
@@ -1414,7 +1410,7 @@ test('Failure A (nearly fitting feed): scrolling to #1, #7 -> #1 jump, and 4-row
             mark: markOf(env),
           },
           {
-            scrollTop: 0,
+            scrollTop: 100,
             realGap: 100,
             clientHeight: 400,
             pillText: 'Latest · 1 new',
@@ -1576,7 +1572,7 @@ test('Failure C (real Chrome wheel order): returning to end after citation jump 
   const chromeWheelToGap = async (feed, targetGap) => {
     // Chrome updates scrollTop BEFORE dispatching the wheel event, then fires the queued scroll event.
     await act(async () => {
-      feed.scrollTop = bottomOf(feed) - targetGap
+      feed.scrollTop = targetGap
       const WheelCtor = window.WheelEvent ?? window.Event
       feed.dispatchEvent(new WheelCtor('wheel', { bubbles: true, deltaY: 100 }))
     })
@@ -1600,7 +1596,7 @@ test('Failure C (real Chrome wheel order): returning to end after citation jump 
       await env.advance(2 * READ_MARK_DELAY_MS)
       assert.equal(markOf(env), 1, 'precondition: held at #4 keeps mark at 1')
 
-      await scrollFeed(pane, bottomOf(feed) - 124)
+      await scrollFeed(pane, 124)
       assert.equal(realGapOf(feed), 124, 'precondition: positioned at g=124')
 
       await chromeWheelToGap(feed, 24)
@@ -1652,7 +1648,7 @@ test('Failure C (real Chrome wheel order): returning to end after citation jump 
           'precondition: held at #4 with #11 arrived shows 1 new and keeps mark at 1',
         )
 
-        await scrollFeed(pane, bottomOf(feed) - 124)
+        await scrollFeed(pane, 124)
         assert.equal(realGapOf(feed), 124, 'precondition: positioned at g=124')
 
         await chromeWheelToGap(feed, targetGap)
@@ -1696,7 +1692,7 @@ test('Failure C (real Chrome wheel order): returning to end after citation jump 
       })
       await click(req(pane, '[data-seq="10"] [data-seq-ref="4"]'))
       await arrive(env, 1, 'verifier')
-      await scrollFeed(pane, bottomOf(feed) - 124)
+      await scrollFeed(pane, 124)
 
       await chromeWheelToGap(feed, 0)
       await env.advance(READ_MARK_DELAY_MS)
@@ -1844,7 +1840,7 @@ test('Real-gap 80 px threshold on arrival with Follow off: 100 px shows both Lat
     await arrive(env, 1, 'verifier')
     assert.deepEqual(
       {
-        scrollTopUnchanged: feed.scrollTop === topBeforeArrival,
+        scrollTop: feed.scrollTop,
         realGap: realGapOf(feed),
         clientHeight: feed.clientHeight,
         pillText: textOf(pane.querySelector('[data-jump-latest]')),
@@ -1853,7 +1849,7 @@ test('Real-gap 80 px threshold on arrival with Follow off: 100 px shows both Lat
         barUnmounts: transitions.snapshot().barUnmounts,
       },
       {
-        scrollTopUnchanged: true,
+        scrollTop: 100,
         realGap: 100,
         clientHeight: 257,
         pillText: 'Latest · 1 new',
@@ -1861,7 +1857,7 @@ test('Real-gap 80 px threshold on arrival with Follow off: 100 px shows both Lat
         barMounts: 0,
         barUnmounts: 0,
       },
-      '100 px arrival with Follow off keeps docked Resume · 1 new mounted and shows floating Latest · 1 new',
+      '100 px arrival with Follow off keeps the reading post, keeps docked Resume · 1 new mounted, and shows floating Latest · 1 new',
     )
     assertDockedOutsideFeed(pane, 'Resume · 1 new')
 
@@ -1925,7 +1921,7 @@ test('Real-gap 80 px threshold on arrival with Follow off: 100 px shows both Lat
   }
 })
 
-test('Real-gap 80 px threshold on arrival when held after #seq jump (#18 -> #17): 100 px shows both controls for 10 layout passes; 60 px keeps Resume only', async () => {
+test('Real-gap 80 px threshold on arrival when held after a #seq jump: 100 px shows both controls for 10 layout passes; 60 px keeps Resume only', async () => {
   const posts = makePosts(18, (seq) => (seq === 18 ? { author: 'coordinator', text: 'see #17' } : null))
 
   // 1. 100 px arrival while held at end after #18 -> #17 keeps docked Resume · 1 new and shows Latest · 1 new.
@@ -1947,8 +1943,8 @@ test('Real-gap 80 px threshold on arrival when held after #seq jump (#18 -> #17)
         barAbsent: absent(pane, '[data-board-resume-bar]'),
         resumeText: textOf(pane.querySelector('[data-board-resume]')),
       },
-      { realGap: 43, clientHeight: 257, pillAbsent: true, barAbsent: false, resumeText: 'Resume' },
-      'precondition: held jump #18 -> #17 leaves #17 unmoved (realGap=43) with docked Resume below feed',
+      { realGap: 100, clientHeight: 257, pillAbsent: false, barAbsent: false, resumeText: 'Resume' },
+      'precondition: held jump #18 -> #17 leaves #17 unmoved (realGap=100) with docked Resume below feed',
     )
 
     const transitions = watchControlTransitions(pane)
@@ -1965,7 +1961,7 @@ test('Real-gap 80 px threshold on arrival when held after #seq jump (#18 -> #17)
         mark: markOf(env),
       },
       {
-        realGap: 143,
+        realGap: 200,
         clientHeight: 257,
         pillText: 'Latest · 1 new',
         resumeText: 'Resume · 1 new',
@@ -1992,7 +1988,7 @@ test('Real-gap 80 px threshold on arrival when held after #seq jump (#18 -> #17)
           resumeText: textOf(pane.querySelector('[data-board-resume]')),
           mark: markOf(env),
         },
-        { realGap: 143, clientHeight: 257, pillText: 'Latest · 1 new', resumeText: 'Resume · 1 new', mark: 1 },
+        { realGap: 200, clientHeight: 257, pillText: 'Latest · 1 new', resumeText: 'Resume · 1 new', mark: 1 },
         `100 px arrival held pass ${pass}/10: stays stable with both controls shown`,
       )
     }
@@ -2006,10 +2002,10 @@ test('Real-gap 80 px threshold on arrival when held after #seq jump (#18 -> #17)
 
   await teardown()
 
-  // 2. 60 px arrival while held at end (scroll clamped to bottom without input after #18 -> #17) -> docked Resume · 1 new, pill hidden.
+  // 2. 60 px arrival while held at end (#17 -> #18, the newest post) -> docked Resume · 1 new, pill hidden.
   {
     const { env, pane, feed } = await openBoard({
-      posts,
+      posts: makePosts(18, (seq) => (seq === 17 ? { author: 'coordinator', text: 'see #18' } : null)),
       flexLayout: {
         wrapHeight: 300,
         clientWidth: 380,
@@ -2020,8 +2016,8 @@ test('Real-gap 80 px threshold on arrival when held after #seq jump (#18 -> #17)
       },
       savedMark: 1,
     })
-    await click(req(pane, '[data-seq="18"] [data-seq-ref="17"]'))
-    await scrollFeed(pane, bottomOf(feed))
+    await click(req(pane, '[data-seq="17"] [data-seq-ref="18"]'))
+    assert.equal(realGapOf(feed), 0, 'precondition: held at the newest edge')
     await arrive(env, 1, 'verifier')
     await env.advance(2 * READ_MARK_DELAY_MS)
     assert.deepEqual(
@@ -2051,7 +2047,7 @@ test('Mid-feed citation jump (#28 -> #15) lands at exact main top/center/scrollT
     })
     const siv = installCenterScrollIntoView()
     try {
-      if (startOffsetUp > 0) await scrollFeed(pane, bottomOf(feed) - startOffsetUp)
+      if (startOffsetUp > 0) await scrollFeed(pane, startOffsetUp)
       const citePostRect = req(pane, '[data-seq="28"]').getBoundingClientRect()
       const feedRectBefore = feed.getBoundingClientRect()
       assert.equal(
@@ -2174,12 +2170,12 @@ test('State-driven Follow off / Resume transitions: keeps end at g=0 at bottom, 
       resumeText: textOf(pane.querySelector('[data-board-resume]')),
       mark: markOf(env),
     },
-    { scrollTop: 1000, clientHeight: 257, pillText: 'Latest · 1 new', resumeText: 'Resume · 1 new', mark: 1 },
-    'arrival while away keeps scrollTop, shows 1 new on both controls, and keeps mark=1',
+    { scrollTop: 1100, clientHeight: 257, pillText: 'Latest · 1 new', resumeText: 'Resume · 1 new', mark: 1 },
+    'arrival while away keeps the reading post, shows 1 new on both controls, and keeps mark=1',
   )
 
   // 3. 100 px arrival at max scroll with Follow OFF keeps bar mounted, leaves scrollTop unchanged, and never clears count or advances mark.
-  await scrollFeed(pane, bottomOf(feed))
+  await scrollFeed(pane, 0)
   assertDockedOutsideFeed(pane, 'Resume')
   await env.advance(READ_MARK_DELAY_MS)
   assert.equal(markOf(env), 19, 'precondition: dwell at max scroll settles readMark at #19 before #20 arrives')
@@ -2199,7 +2195,7 @@ test('State-driven Follow off / Resume transitions: keeps end at g=0 at bottom, 
       mark: markOf(env),
     },
     {
-      scrollTop: topBeforeArrival,
+      scrollTop: topBeforeArrival + 100,
       clientHeight: 257,
       realGap: 100,
       pillText: 'Latest · 1 new',
@@ -2230,7 +2226,7 @@ test('Invariant 1 (no oscillation): fractional bar height (42.75 px) and scrollb
       await click(req(pane, '[data-board-follow]'))
       const transitions = watchControlTransitions(pane)
 
-      await scrollFeed(pane, bottomOf(feed) - 80)
+      await scrollFeed(pane, 80)
       assert.deepEqual(
         { clientHeight: feed.clientHeight, realGap: realGapOf(feed), pillAbsent: absent(pane, '[data-jump-latest]'), barAbsent: absent(pane, '[data-board-resume-bar]') },
         { clientHeight: 257, realGap: 80, pillAbsent: true, barAbsent: false },
@@ -2257,7 +2253,7 @@ test('Invariant 1 (no oscillation): fractional bar height (42.75 px) and scrollb
   })
 
   // 1b. Fractional bar height 42.75 px with integer-truncated scrollTop (realGap = 80.75 > 80 -> both controls stay stable with zero oscillation).
-  await t.test('fractional bar height 42.75 px with truncated scrollTop (g=80.75) stays stable with zero oscillation', async () => {
+  await t.test('fractional bar height 42.75 px with scrollTop 80.75 (g=80.75) stays stable with zero oscillation', async () => {
     try {
       const getOnResize = installResizeObserverSpy()
       const { env, pane, feed } = await openBoard({
@@ -2268,15 +2264,15 @@ test('Invariant 1 (no oscillation): fractional bar height (42.75 px) and scrollb
           dockedBarHeight: 42.75,
           pillHeight: 28,
           postHeight: 100,
-          roundScrollTop: true,
+          roundScrollTop: false,
         },
         openFilters: true,
       })
       await click(req(pane, '[data-board-follow]'))
       const transitions = watchControlTransitions(pane)
 
-      // maxTop = 1800 - 257.25 = 1542.75; setting scrollTop = 1462.75 floors to 1462 -> realGap = 80.75 > 80.
-      await scrollFeed(pane, bottomOf(feed) - 80)
+      // Fractional scrollTop = 80.75 leaves realGap = 80.75 > 80.
+      await scrollFeed(pane, 80.75)
       assert.deepEqual(
         {
           realGap: realGapOf(feed),
@@ -2286,7 +2282,7 @@ test('Invariant 1 (no oscillation): fractional bar height (42.75 px) and scrollb
           barUnmounts: transitions.snapshot().barUnmounts,
         },
         { realGap: 80.75, pillShown: true, barShown: true, barMounts: 0, barUnmounts: 0 },
-        'subpixel scrollTop truncation (g=80.75 > 80) keeps Resume docked and shows Latest with 0 bar mounts/unmounts',
+        'fractional scrollTop (g=80.75 > 80) keeps Resume docked and shows Latest with 0 bar mounts/unmounts',
       )
       assertDockedOutsideFeed(pane, 'Resume')
 
@@ -2406,7 +2402,7 @@ test('Invariant 2 (end stays in view): Follow off scrolled into 24 px end zone (
   )
 
   const transitions = watchControlTransitions(pane)
-  await scrollFeed(pane, bottomOf(feed) - 20)
+  await scrollFeed(pane, 20)
   assert.deepEqual(
     {
       follow: followOf(pane),
@@ -2454,11 +2450,11 @@ test('Invariant 4 (jump visibility): focused post #10 stays fully inside [feed.t
   })
   const siv = installCenterScrollIntoView()
   try {
-    await scrollFeed(pane, 0)
+    await scrollFeed(pane, 10_000)
     assert.deepEqual(
       { pillAbsent: absent(pane, '[data-jump-latest]'), barAbsent: absent(pane, '[data-board-resume-bar]') },
       { pillAbsent: false, barAbsent: true },
-      'precondition: scrolled to top with Follow ON, dock unmounted and floating pill visible',
+      'precondition: scrolled to the older edge with Follow ON, dock unmounted and floating pill visible',
     )
 
     const cite = req(pane, '[data-seq="1"] [data-seq-ref="10"]')
@@ -2528,7 +2524,7 @@ test('Invariant 5 (programmatic scrolls are not reading): deferred programmatic 
       await act(async () => {
         getOnResize()?.([{ target: feed, contentRect: { width: 380, height: 680 } }])
       })
-      assert.equal(feed.scrollTop, writtenScrollTop, 'scrollTop still equals programmatic writtenTop')
+      assert.equal(feed.scrollTop, writtenScrollTop + 100, 'scrollTop still equals post-arrival writtenTop')
 
       await act(async () => {
         feed.dispatchEvent(new window.Event('scroll'))
@@ -2543,7 +2539,7 @@ test('Invariant 5 (programmatic scrolls are not reading): deferred programmatic 
           resumeText: textOf(pane.querySelector('[data-board-resume]')),
           mark: markOf(env),
         },
-        { pillAbsent: true, barAbsent: false, resumeText: 'Resume · 1 new', mark: 1 },
+        { pillAbsent: false, barAbsent: false, resumeText: 'Resume · 1 new', mark: 1 },
         'deferred programmatic scroll at writtenTop never releases hold, clears newCount, or advances readMark',
       )
     } finally {
@@ -2657,18 +2653,17 @@ test('Invariant 6 (focus handoff): focus stays on mounted Resume across arrivals
         openFilters: true,
       })
       await click(req(pane, '[data-board-follow]'))
-      await scrollFeed(pane, bottomOf(feed) - 200)
+      await scrollFeed(pane, 200)
       req(pane, '[data-jump-latest]').focus()
       assert.deepEqual(
         { pillAbsent: absent(pane, '[data-jump-latest]'), barAbsent: absent(pane, '[data-board-resume-bar]'), focused: focusedControlOf() },
         { pillAbsent: false, barAbsent: false, focused: 'latest' },
-        'precondition: floating Latest has focus 200 px from end while Resume is docked',
+        'precondition: floating Latest has focus 200 px from newest edge while Resume is docked',
       )
 
-      // Viewport grows and next poll drops real gap to <= 80 px, unmounting Latest while Resume stays mounted.
-      flex.setWrapHeight(500)
-      await arrive(env, 1, 'verifier')
-      assertDockedOutsideFeed(pane, 'Resume · 1 new')
+      // Reader scrolls within 80 px of the newest edge, unmounting Latest while Resume stays mounted.
+      await scrollFeed(pane, 50)
+      assertDockedOutsideFeed(pane, 'Resume')
       assert.deepEqual(
         {
           clientHeight: feed.clientHeight,
@@ -2676,7 +2671,7 @@ test('Invariant 6 (focus handoff): focus stays on mounted Resume across arrivals
           barAbsent: absent(pane, '[data-board-resume-bar]'),
           focused: focusedControlOf(),
         },
-        { clientHeight: 457, pillAbsent: true, barAbsent: false, focused: 'resume' },
+        { clientHeight: 257, pillAbsent: true, barAbsent: false, focused: 'resume' },
         'unmounting focused Latest while Resume stays present moves focus to Resume',
       )
     } finally {

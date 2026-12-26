@@ -134,6 +134,17 @@ class TestMemberModelsWaves(HookTestCase):
         ]
         self.assertEqual(runs, [("sa-1", "a"), ("sa-2", None)])
 
+    def test_option_change_alone_updates_dispatch_before_first_run(self) -> None:
+        sid = self.start_swarm()
+        result = _background("d1", ["sa-1"])
+        self.fire_del(self.task_args(sid, "impl-1", "fast"), result)
+        self.fire_del(self.task_args(sid, "impl-1", "deep"), result)
+        events = self.core().list_audit_events(swarm_id=sid, order="asc")
+        options = [e.detail.get("option") for e in events if e.action == MEMBER_DISPATCH_ACTION]
+        self.assertEqual(options, ["fast", "deep"])
+        self.spawn("sa-1", "cs-1", goal=self.mk(sid, "impl-1"))
+        self.assertEqual(self.run_options(sid, "impl-1"), ["deep"])
+
     def test_duplicate_post_tool_call_leaves_db_and_history_unchanged(self) -> None:
         sid = self.start_swarm()
         self.spawn("sa-1", "cs-1", goal=self.mk(sid, "impl-1"))

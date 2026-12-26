@@ -98,8 +98,8 @@ class TestStallReasonsProjection(_BoardCase):
         self.assert_row("impl-1", ("impl-2",), "unanswered_question", 1, "impl-2")
         self.assert_stall(True, "unanswered_question", 1, "impl-2", False)
 
-    def test_mixed_mention_with_unknown_waits_on_named_member(self) -> None:
-        self.ask_and_stop("@impl-2 @ghost ready?")
+    def test_mixed_mention_with_a_quoted_name_waits_on_named_member(self) -> None:
+        self.ask_and_stop("@impl-2 `@ghost` ready?")
         self.assert_row("impl-1", ("impl-2",), "unanswered_question", 1, "impl-2")
         self.assert_stall(True, "unanswered_question", 1, "impl-2", False)
 
@@ -116,11 +116,11 @@ class TestStallReasonsProjection(_BoardCase):
         self.finish("impl-1")
         self.assert_row("impl-1", (), None, None, None)
 
-    def test_needs_you_false_when_killed_member_has_open_run(self) -> None:
+    def test_needs_you_true_when_only_a_killed_member_has_an_open_run(self) -> None:
         self.start("impl-2")
         self.board.kill_member(self.swarm.id, "impl-2")
         self.clock.advance(10 * 60)
-        self.assert_stall(True, "no_activity", None, COORDINATOR_NAME, False)
+        self.assert_stall(True, "no_activity", None, COORDINATOR_NAME, True)
 
     def test_needs_you_false_when_member_is_next_actor_after_read(self) -> None:
         self.start("impl-2")

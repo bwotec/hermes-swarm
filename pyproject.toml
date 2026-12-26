@@ -33,4 +33,4 @@ strict = true
 warn_unreachable = true
 explicit_package_bases = true
 ignore_missing_imports = true
-files = ["swarm_board", "tests"]
+files = ["swarm_board", "tests", "scripts"]

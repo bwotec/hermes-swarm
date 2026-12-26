@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { React, absent, act, button, click, hasButton, member, mount, textOf, unmount } from './harness.mjs'
+import { React, absent, act, button, click, hasButton, member, mount, readMarkKey, textOf, unmount } from './harness.mjs'
 import {
   READ_MARK_DELAY_MS,
   assertLanded,
@@ -30,11 +30,8 @@ const ROSTER = [
 const SHORT_POSTS = makePosts(12, (s) => (s === 12 ? { author: 'coordinator', text: 'see #2' } : null))
 const LONG_POSTS = makePosts(230, (s) => (s === 230 ? { author: 'coordinator', text: 'see #3' } : null))
 
-const maxTop = (pane) => {
-  const feed = req(pane, '[data-board-feed]')
-  return Math.max(0, feed.scrollHeight - feed.clientHeight)
-}
-const markOf = (env, id = 'sw1') => env.ctx.storage.get(`readMark.${id}`, null)
+const newestTop = () => 0
+const markOf = (env, id = 'sw1') => env.ctx.storage.get(readMarkKey(id), null)
 
 /** Bring the Board feed on screen: pick the Swarm row if needed, then the Board tab, ticking until mounted. */
 async function showBoard(env, pane, title = /Ship/) {
@@ -98,7 +95,7 @@ async function openHeldShort({ zoned = false } = {}) {
   const env = opened.env
   const zones = zoned ? await hostInZones(env, opened.pane) : null
   const pane = zones ? zones.pane : opened.pane
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
   await click(req(pane, '[data-seq="12"] [data-seq-ref="2"]'))
   await env.advance(2 * READ_MARK_DELAY_MS)
   assert.deepEqual(
@@ -124,13 +121,13 @@ test('close via onClose and reopen from status chip clears hold, hides notice, a
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(reopened, '[data-board-feed]').scrollTop === maxTop(reopened),
+      atNewest: req(reopened, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(reopened, '[data-jump-latest]'),
       noticePresent: jumpNotice(reopened).present,
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, noticePresent: false, mark: 12 },
-    'reopened Board starts at bottom with no hold or notice and advances read mark to head',
+    { atNewest: true, latestAbsent: true, noticePresent: false, mark: 12 },
+    'reopened Board starts at the newest edge with no hold or notice and advances read mark to head',
   )
 
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
@@ -138,13 +135,13 @@ test('close via onClose and reopen from status chip clears hold, hides notice, a
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(reopened, '[data-board-feed]').scrollTop === maxTop(reopened),
+      atNewest: req(reopened, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(reopened, '[data-jump-latest]'),
       noticePresent: jumpNotice(reopened).present,
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, noticePresent: false, mark: 13 },
-    'new arrival after reopen stays at bottom and advances read mark to 13',
+    { atNewest: true, latestAbsent: true, noticePresent: false, mark: 13 },
+    'new arrival after reopen stays at the newest edge and advances read mark to 13',
   )
 })
 
@@ -154,7 +151,7 @@ test('move tab to another zone without onClose keeps an unreleased jump and pres
       const opened = await openBoard({ members: ROSTER, posts: LONG_POSTS }, { layout: LAYOUT })
       const env = opened.env
       const zones = await hostInZones(env, opened.pane)
-      env.ctx.storage.set('readMark.sw1', 1)
+      env.ctx.storage.set(readMarkKey(), 1)
 
       await click(req(zones.pane, '[data-seq="230"] [data-seq-ref="3"]'))
       assertLanded(zones.pane, 3, 'before zone move')
@@ -174,7 +171,7 @@ test('move tab to another zone without onClose keeps an unreleased jump and pres
     }
   })
 
-  await t.test('released jump via Latest stays at bottom after zone move and advances read mark on arrival #13', async () => {
+  await t.test('released jump via Latest stays at the newest edge after zone move and advances read mark on arrival #13', async () => {
     try {
       const { env, pane, remount } = await openHeldShort({ zoned: true })
       await click(req(pane, '[data-jump-latest]'))
@@ -191,12 +188,12 @@ test('move tab to another zone without onClose keeps an unreleased jump and pres
       await env.advance(READ_MARK_DELAY_MS)
       assert.deepEqual(
         {
-          atBottom: req(moved, '[data-board-feed]').scrollTop === maxTop(moved),
+          atNewest: req(moved, '[data-board-feed]').scrollTop === newestTop(),
           latestAbsent: absent(moved, '[data-jump-latest]'),
           mark: markOf(env),
         },
-        { atBottom: true, latestAbsent: true, mark: 13 },
-        'zone move after Latest release keeps Board at bottom with hold off and advances mark to 13',
+        { atNewest: true, latestAbsent: true, mark: 13 },
+        'zone move after Latest release keeps Board at the newest edge with hold off and advances mark to 13',
       )
     } finally {
       await teardown()
@@ -207,7 +204,7 @@ test('move tab to another zone without onClose keeps an unreleased jump and pres
 test('minimize and restore without onClose keeps a released hold off and advances read mark to 13', async (t) => {
   const releases = [
     ['released via Latest', (pane) => click(req(pane, '[data-jump-latest]'))],
-    ['released via wheel at bottom', (pane) => readerScrollFeed(pane, maxTop(pane), 'wheel')],
+    ['released via wheel at the newest edge', (pane) => readerScrollFeed(pane, newestTop(), 'wheel')],
   ]
   for (const [label, release] of releases) {
     await t.test(label, async () => {
@@ -227,12 +224,12 @@ test('minimize and restore without onClose keeps a released hold off and advance
         await env.advance(READ_MARK_DELAY_MS)
         assert.deepEqual(
           {
-            atBottom: req(restored, '[data-board-feed]').scrollTop === maxTop(restored),
+            atNewest: req(restored, '[data-board-feed]').scrollTop === newestTop(),
             latestAbsent: absent(restored, '[data-jump-latest]'),
             mark: markOf(env),
           },
-          { atBottom: true, latestAbsent: true, mark: 13 },
-          `${label}: restored pane stays at bottom with hold off and advances mark from 12 to 13`,
+          { atNewest: true, latestAbsent: true, mark: 13 },
+          `${label}: restored pane stays at the newest edge with hold off and advances mark from 12 to 13`,
         )
       } finally {
         await teardown()
@@ -241,7 +238,7 @@ test('minimize and restore without onClose keeps a released hold off and advance
   }
 })
 
-test('switching to Overview and back to Board clears an active hold and advances read mark', async () => {
+test('switching to Overview and back to Board keeps the target of a jump and the mark, and Resume ends the hold', async () => {
   const { env, pane } = await openHeldShort()
 
   await click(req(pane, '[data-tab="overview"]'))
@@ -249,26 +246,27 @@ test('switching to Overview and back to Board clears an active hold and advances
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(pane, '[data-jump-latest]'),
       noticePresent: jumpNotice(pane).present,
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, noticePresent: false, mark: 12 },
-    'returning from Overview opens Board at bottom with hold cleared and advances mark to 12',
+    { atNewest: false, latestAbsent: false, noticePresent: false, mark: 1 },
+    'returning from Overview opens Board where the reader left it, with the mark held at 1',
   )
 
+  await click(req(pane, '[data-board-resume]'))
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
   await env.tick()
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(pane, '[data-jump-latest]'),
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, mark: 13 },
-    'subsequent arrival #13 advances read mark cleanly after tab switch',
+    { atNewest: true, latestAbsent: true, mark: 13 },
+    'after Resume, arrival #13 is followed and advances the read mark',
   )
 })
 
@@ -278,8 +276,8 @@ test('switching Swarms clears the hold on the new Swarm and clears the old hold 
     { id: 'sw2', title: 'Verify', members: ROSTER, posts: makePosts(12) },
   ]
   const { env, pane } = await openBoard({}, { layout: LAYOUT, swarms, title: /Ship/ })
-  env.ctx.storage.set('readMark.sw1', 1)
-  env.ctx.storage.set('readMark.sw2', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
+  env.ctx.storage.set(readMarkKey('sw2'), 1)
 
   await click(req(pane, '[data-seq="12"] [data-seq-ref="2"]'))
   await env.advance(2 * READ_MARK_DELAY_MS)
@@ -292,14 +290,14 @@ test('switching Swarms clears the hold on the new Swarm and clears the old hold 
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(pane, '[data-jump-latest]'),
       noticePresent: jumpNotice(pane).present,
       sw2Mark: markOf(env, 'sw2'),
       sw1Mark: markOf(env, 'sw1'),
     },
-    { atBottom: true, latestAbsent: true, noticePresent: false, sw2Mark: 12, sw1Mark: 1 },
-    'sw2 Board opens at bottom with no hold and advances sw2 read mark while leaving sw1 at 1',
+    { atNewest: true, latestAbsent: true, noticePresent: false, sw2Mark: 12, sw1Mark: 1 },
+    'sw2 Board opens at the newest edge with no hold and advances sw2 read mark while leaving sw1 at 1',
   )
 
   await click(button(pane, 'Swarms'))
@@ -309,12 +307,12 @@ test('switching Swarms clears the hold on the new Swarm and clears the old hold 
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(pane, '[data-jump-latest]'),
       noticePresent: jumpNotice(pane).present,
       sw1Mark: markOf(env, 'sw1'),
     },
-    { atBottom: true, latestAbsent: true, noticePresent: false, sw1Mark: 12 },
+    { atNewest: true, latestAbsent: true, noticePresent: false, sw1Mark: 12 },
     'returning to sw1 Board clears old hold and advances sw1 read mark to 12',
   )
 
@@ -332,7 +330,7 @@ test('Latest release on a 230-post Board survives remount without re-centering t
         const env = opened.env
         const zones = zoned ? await hostInZones(env, opened.pane) : null
         const pane = zones ? zones.pane : opened.pane
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
 
         await click(req(pane, '[data-seq="230"] [data-seq-ref="3"]'))
         assertLanded(pane, 3, `${kind}: landed on #3`)
@@ -346,11 +344,11 @@ test('Latest release on a 230-post Board survives remount without re-centering t
           {
             has230: beforeSeqs.includes(230),
             has3: beforeSeqs.includes(3),
-            atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+            atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
             latestAbsent: absent(pane, '[data-jump-latest]'),
             mark: markOf(env),
           },
-          { has230: true, has3: false, atBottom: true, latestAbsent: true, mark: 230 },
+          { has230: true, has3: false, atNewest: true, latestAbsent: true, mark: 230 },
           `${kind}: Latest returns to #230 tail window and advances mark to 230`,
         )
 
@@ -363,11 +361,11 @@ test('Latest release on a 230-post Board survives remount without re-centering t
           {
             has231: afterSeqs.includes(231),
             has3: afterSeqs.includes(3),
-            atBottom: req(remounted, '[data-board-feed]').scrollTop === maxTop(remounted),
+            atNewest: req(remounted, '[data-board-feed]').scrollTop === newestTop(),
             latestAbsent: absent(remounted, '[data-jump-latest]'),
             mark: markOf(env),
           },
-          { has231: true, has3: false, atBottom: true, latestAbsent: true, mark: 231 },
+          { has231: true, has3: false, atNewest: true, latestAbsent: true, mark: 231 },
           `${kind}: remount keeps #231 tail window, hides Latest, and advances mark to 231`,
         )
       } finally {
@@ -377,13 +375,13 @@ test('Latest release on a 230-post Board survives remount without re-centering t
   }
 })
 
-test('reader input release at bottom (wheel, touchmove, pointerdown) survives remount without onClose', async (t) => {
+test('reader input release at the newest edge (wheel, touchmove, pointerdown) survives remount without onClose', async (t) => {
   for (const inputKind of ['wheel', 'touchmove', 'pointerdown']) {
     for (const [remountKind, zoned] of [['in one commit', true], ['with a gap', false]]) {
       await t.test(`${inputKind}, remount ${remountKind}`, async () => {
         try {
           const { env, pane, remount } = await openHeldShort({ zoned })
-          await readerScrollFeed(pane, maxTop(pane), inputKind)
+          await readerScrollFeed(pane, newestTop(), inputKind)
           await env.advance(READ_MARK_DELAY_MS)
           assert.deepEqual(
             { mark: markOf(env), latestAbsent: absent(pane, '[data-jump-latest]') },
@@ -397,11 +395,11 @@ test('reader input release at bottom (wheel, touchmove, pointerdown) survives re
           await env.advance(READ_MARK_DELAY_MS)
           assert.deepEqual(
             {
-              atBottom: req(remounted, '[data-board-feed]').scrollTop === maxTop(remounted),
+              atNewest: req(remounted, '[data-board-feed]').scrollTop === newestTop(),
               latestAbsent: absent(remounted, '[data-jump-latest]'),
               mark: markOf(env),
             },
-            { atBottom: true, latestAbsent: true, mark: 13 },
+            { atNewest: true, latestAbsent: true, mark: 13 },
             `${inputKind} (${remountKind}): hold does not return on remount and mark advances to 13`,
           )
         } finally {
@@ -412,7 +410,7 @@ test('reader input release at bottom (wheel, touchmove, pointerdown) survives re
   }
 })
 
-test('transient 503 detail error unmounts BoardTab to retry alert and recovery leaves no ghost hold', async () => {
+test('a refused detail (403) unmounts BoardTab to retry alert and recovery leaves no ghost hold', async () => {
   const { env, pane } = await openHeldShort()
 
   const origHandle = env.backend.handle.bind(env.backend)
@@ -420,7 +418,7 @@ test('transient 503 detail error unmounts BoardTab to retry alert and recovery l
   env.backend.handle = (p, opts) => {
     if (failDetailOnce && /^\/swarms\/sw1(?:\?|$)/.test(p)) {
       failDetailOnce = false
-      throw httpErr(503, 'db_unavailable', 'down')
+      throw httpErr(403)
     }
     return origHandle(p, opts)
   }
@@ -435,7 +433,7 @@ test('transient 503 detail error unmounts BoardTab to retry alert and recovery l
       mark: markOf(env),
     },
     { feedAbsent: true, alertPresent: true, retryingText: true, mark: 1 },
-    'transient 503 detail error unmounts BoardTab to retry alert',
+    'a refused detail unmounts BoardTab to retry alert',
   )
 
   await env.tick()
@@ -451,13 +449,13 @@ test('transient 503 detail error unmounts BoardTab to retry alert and recovery l
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(pane, '[data-jump-latest]'),
       noticePresent: jumpNotice(pane).present,
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, noticePresent: false, mark: 12 },
-    'recovered BoardTab starts at bottom with no ghost hold and advances read mark to 12',
+    { atNewest: true, latestAbsent: true, noticePresent: false, mark: 12 },
+    'recovered BoardTab starts at the newest edge with no ghost hold and advances read mark to 12',
   )
 
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
@@ -465,11 +463,11 @@ test('transient 503 detail error unmounts BoardTab to retry alert and recovery l
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atNewest: req(pane, '[data-board-feed]').scrollTop === newestTop(),
       latestAbsent: absent(pane, '[data-jump-latest]'),
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, mark: 13 },
-    'post-recovery arrival #13 advances read mark cleanly at bottom',
+    { atNewest: true, latestAbsent: true, mark: 13 },
+    'post-recovery arrival #13 advances read mark cleanly at the newest edge',
   )
 })

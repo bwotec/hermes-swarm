@@ -1,7 +1,7 @@
 // Members row Posts button opens Board scoped From @name without advancing readMark.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { PLUGIN_PATH, cleanup, click, member, memberRow, openMembers, textOf } from './harness.mjs'
+import { PLUGIN_PATH, cleanup, click, member, memberRow, openMembers, readMarkKey, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
@@ -56,7 +56,7 @@ for (const [language, scopeLabel, countText] of [
 ]) {
   test(`${language}: pressing Posts opens Board with "${scopeLabel}", focuses scope bar, and keeps readMark`, async () => {
     const { env, pane } = await openMembers({ language, swarm: { members: roster, runs: [], posts } })
-    env.ctx.storage.set('readMark.sw1', 1)
+    env.ctx.storage.set(readMarkKey(), 1)
 
     const btn = el(memberRow(pane, 'impl-1'), '[data-member-control="posts"]')
     btn.focus()
@@ -68,10 +68,10 @@ for (const [language, scopeLabel, countText] of [
     assert.equal(textOf(el(bar, '[data-board-scope-count]')), countText)
     assert.equal(bar.getAttribute('aria-label'), scopeLabel)
     assert.equal(document.activeElement === bar, true, 'scope bar receives focus')
-    assert.deepEqual(shownSeqs(pane), [2, 4], 'only posts authored by @impl-1 are shown')
+    assert.deepEqual(shownSeqs(pane), [4, 2], 'only posts authored by @impl-1 are shown')
 
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 1)
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 1)
     await env.advance(plugin.READ_MARK_DELAY_MS + 250)
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 1, 'visit mark stays unchanged')
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 1, 'visit mark stays unchanged')
   })
 }

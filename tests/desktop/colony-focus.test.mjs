@@ -14,8 +14,8 @@ function requireEl(root, selector) {
 
 const members = [
   member('coordinator', { role: 'coordinator', status: 'working' }),
-  member('impl-1', { status: 'working' }),
-  member('impl-2', { status: 'done', run_state: 'stopped' }),
+  member('impl-1', { status: 'working', option_hint: 'code' }),
+  member('impl-2', { status: 'done', run_state: 'stopped', option_hint: 'review' }),
 ]
 
 const plan = {
@@ -39,17 +39,17 @@ test('C1: [data-colony-focus] draws on a cell hex only while its [data-colony-ce
   const { pane } = await openColony()
   assert.equal(absent(pane, '[data-colony-focus]'), true, 'no focus mark before any cell button is focused')
 
-  const t0Btn = requireEl(pane, '[data-colony-cell-btn="thread-0"]')
+  const t0Btn = requireEl(pane, '[data-colony-cell-btn="job:Coder"]')
   await act(async () => {
     t0Btn.focus()
   })
-  assert.equal(absent(pane, '[data-colony-focus="thread-0"]'), false, 'focus mark appears on focused thread cell')
+  assert.equal(absent(pane, '[data-colony-focus="job:Coder"]'), false, 'focus mark appears on focused job cell')
   assert.equal(absent(pane, '[data-colony-focus="hub"]'), true)
-  assert.equal(absent(pane, '[data-colony-focus="thread-1"]'), true)
+  assert.equal(absent(pane, '[data-colony-focus="job:Reviewer"]'), true)
   const focusCount1 = pane.querySelectorAll('[data-colony-focus]').length
   assert.equal(focusCount1, 1)
-  const focusMark = requireEl(pane, '[data-colony-focus="thread-0"]')
-  const cellPoly = requireEl(requireEl(pane, '[data-colony-cell="thread-0"]'), 'polygon')
+  const focusMark = requireEl(pane, '[data-colony-focus="job:Coder"]')
+  const cellPoly = requireEl(requireEl(pane, '[data-colony-cell="job:Coder"]'), 'polygon')
   assert.equal(focusMark.getAttribute('fill'), 'none', 'focus mark is an outline, not filled')
   assert.notEqual(focusMark.getAttribute('points'), cellPoly.getAttribute('points'), 'focus mark differs from outer hex')
   assert.match(focusMark.getAttribute('stroke') ?? '', /^var\(--/, 'focus mark stroke uses a theme variable')
@@ -60,7 +60,7 @@ test('C1: [data-colony-focus] draws on a cell hex only while its [data-colony-ce
     hubBtn.focus()
   })
   assert.equal(absent(pane, '[data-colony-focus="hub"]'), false, 'focus mark moves to focused hub cell')
-  assert.equal(absent(pane, '[data-colony-focus="thread-0"]'), true)
+  assert.equal(absent(pane, '[data-colony-focus="job:Coder"]'), true)
   const focusCount2 = pane.querySelectorAll('[data-colony-focus]').length
   assert.equal(focusCount2, 1)
 
@@ -73,7 +73,7 @@ test('C1: [data-colony-focus] draws on a cell hex only while its [data-colony-ce
 test('C2: closing [data-colony-card] via its close button returns focus to that cell [data-colony-cell-btn]', async () => {
   const { pane } = await openColony()
 
-  for (const id of ['thread-0', 'hub']) {
+  for (const id of ['job:Coder', 'hub']) {
     const cellBtn = requireEl(pane, `[data-colony-cell-btn="${id}"]`)
     await act(async () => {
       cellBtn.focus()

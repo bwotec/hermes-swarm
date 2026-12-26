@@ -66,26 +66,19 @@ def _run_check(base: Path, name: str, fn: Callable[[], str]) -> bool:
     return True
 
 
-def _check_w2(detail: Mapping[str, Any], phase: str, path: str) -> int:
+def _check_w2(detail: Mapping[str, Any], phase: str, path: str, *, want: tuple[str, str]) -> None:
     call = f"GET {path}"
     ov = detail.get("overview")
     rows = ov.get("members") if isinstance(ov, Mapping) else None
     row = next((r for r in (rows or []) if isinstance(r, Mapping) and r.get("name") == "w2"), None)
     if row is None:
         raise AssertionError(f"{call} (profile={PROFILE}): expected w2 overview row ({phase}), got missing")
-    st, rule, since = row.get("status"), row.get("rule"), row.get("run_open_since")
-    since_ok = isinstance(since, int) and not isinstance(since, bool)
-    _assert(
-        st == "needs_attention" and rule == "run_unconfirmed" and since_ok,
-        call,
-        f"w2 ({phase}) status='needs_attention' rule='run_unconfirmed' int run_open_since",
-        f"status={st!r} rule={rule!r} run_open_since={since!r}",
-    )
+    got = (row.get("status"), row.get("rule"))
+    _assert(got == want, call, f"w2 ({phase}) status, rule={want!r}", repr(got))
     raw_runs = _require_list(detail.get("runs"), call, f"runs ({phase})")
     w2_runs = [r for r in raw_runs if isinstance(r, Mapping) and r.get("member") == "w2"]
     ended = [r.get("ended_at") for r in w2_runs]
     _assert(bool(w2_runs) and all(v is None for v in ended), call, f"w2 ({phase}) ended_at=None", repr(ended))
-    return _require_int(since, call, f"w2 run_open_since ({phase})")
 
 
 def _check_detail_equal(
@@ -96,7 +89,8 @@ def _check_detail_equal(
     (list_b, detail_b), (list_a, detail_a), (list_path, detail_path) = before, after, paths
     lrev_b, lrev_a = list_b.get("rev"), list_a.get("rev")
     _assert(isinstance(lrev_b, str) and bool(lrev_b), f"GET {list_path}", "list rev before", repr(lrev_b))
-    _assert(lrev_a == lrev_b, f"GET {list_path}", f"list rev={lrev_b!r}", repr(lrev_a))
+    # The token covers what the list shows, and w2 no longer needs attention. The rev of the Swarm stays.
+    _assert(lrev_a != lrev_b, f"GET {list_path}", f"a list rev other than {lrev_b!r}", repr(lrev_a))
     call = f"GET {detail_path}"
     for key in ("rev", "head_seq"):
         vb = _require_int(detail_b.get(key), call, f"{key} before")
@@ -137,7 +131,7 @@ def _check_health(health_b: Mapping[str, Any], health_a: Mapping[str, Any], path
     ub = _require_int(health_b.get("unconfirmed_runs"), call, "unconfirmed_runs before")
     ua = _require_int(health_a.get("unconfirmed_runs"), call, "unconfirmed_runs after")
     _assert(ub == 1, call, "unconfirmed_runs=1 before restart", str(ub))
-    _assert(ua == 1, call, "unconfirmed_runs=1 after restart", str(ua))
+    _assert(ua == 0, call, "unconfirmed_runs=0 after restart: the Run is interrupted, not silent", str(ua))
     return f"unconfirmed_runs before={ub} after={ua}"
 
 
@@ -161,7 +155,7 @@ def verify_restart(
     *,
     restarter: Callable[[], Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Capture Alpha before restart, restart gateway, and verify persistence and run_unconfirmed."""
+    """Capture Alpha before restart, restart gateway, and verify persistence and run_interrupted."""
     base = gateway.sandbox_paths(root)["root"]
     fixture = json.loads((base / "fixture.json").read_text("utf-8"))
     alpha_id = fixture.get("profiles", {}).get(PROFILE, {}).get("swarm", {}).get("id")
@@ -203,10 +197,10 @@ def verify_restart(
     health_res = gateway.api_request(base, port, hlth_p)
 
     def _w2() -> str:
-        open_b = _check_w2(detail_b, "before restart", det_p)
-        open_a = _check_w2(_require_json(detail_res, det_p), "after restart", det_p)
-        _assert(open_a == open_b, f"GET {det_p}", f"w2 run_open_since={open_b}", str(open_a))
-        return f"w2 status=needs_attention rule=run_unconfirmed run_open_since={open_a} ended_at=None"
+        _check_w2(detail_b, "before restart", det_p, want=("needs_attention", "run_unconfirmed"))
+        after = _require_json(detail_res, det_p)
+        _check_w2(after, "after restart", det_p, want=("idle", "run_interrupted"))
+        return "w2 rule=run_unconfirmed, then run_interrupted, ended_at=None"
 
     def _det_eq() -> str:
         after = (_require_json(list_res, list_p), _require_json(detail_res, det_p))
@@ -214,7 +208,7 @@ def verify_restart(
 
     checks: tuple[tuple[str, Callable[[], str]], ...] = (
         ("restart_detail_equal", _det_eq),
-        ("restart_w2_unconfirmed", _w2),
+        ("restart_w2_interrupted", _w2),
         (
             "restart_no_fabricated_done",
             lambda: _check_no_done(detail_b, _require_json(detail_res, det_p), det_p),

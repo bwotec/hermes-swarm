@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Sourceable gate helpers: filename rules, Desktop test-count parser,
-# caller-relative path resolution, Node discovery, Node memory-cap validation,
+# Sourceable gate helpers: filename rules, test-count parsers,
+# caller-relative path resolution, Node discovery, positive-integer validation,
 # diff base verification, added-line extraction, TDD rule checks, and
 # isolated Hermes home seeding.
 
 secret_paths() {
   grep -E '(^|/)\.env(\.|$)|\.(db|db-journal|db-wal|db-shm|pem|key)$' \
     | grep -vE '(^|/)\.env\.example$' || true
+}
+
+unit_test_count() {
+  sed -n 's/^Ran \([0-9]*\) tests\?.*/\1/p' | tail -1
 }
 
 desktop_test_count() {
@@ -56,7 +60,7 @@ resolve_node_bin() {
   printf '%s\n' "$candidate"
 }
 
-validate_node_memory_mb() {
+validate_positive_int() {
   local value="${1:-}"
   [ -z "$value" ] && return 0
   case "$value" in

@@ -40,8 +40,14 @@ jobs:
         run: |
           set -euo pipefail
           out="$(mktemp)"
-          trap 'rm -f "$out"' EXIT
-          python -I -m unittest discover -s tests -t . -v 2>&1 | tee "$out"
+          trap 'rm -rf "$out" "${work:-}"' EXIT
+          # One process per test file, one file per CPU: one after the other they pass the time limit.
+          work="$(mktemp -d)"
+          mkdir "$work/home" "$work/parts"
+          touch "$work/home/config.yaml"
+          HERMES_HOME="$work/home" SWARM_BOARD_TEST_FOLDER="$work/parts" \
+            SWARM_BOARD_TEST_PARTS_AT_ONCE="$(nproc)" \
+            python -I -m unittest discover -s scripts -p unit_test_parts.py 2>&1 | tee "$out"
           count="$(sed -n 's/^Ran \([0-9]*\) tests\?.*/\1/p' "$out" | tail -1)"
           if [ -z "$count" ] || [ "$count" -eq 0 ]; then
             echo "ERROR: unittest ran 0 tests" >&2

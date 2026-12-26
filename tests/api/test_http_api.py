@@ -1,4 +1,4 @@
-"""Contract tests for the read-only HTTP API handlers against real SQLite files under /var/tmp."""
+"""Contract tests for the HTTP API handlers against real SQLite files under /var/tmp."""
 
 from __future__ import annotations
 
@@ -124,7 +124,7 @@ class TestHealthRoute(_ApiCase):
                 "exists": True,
                 "journal_mode": "wal",
                 "foreign_keys": True,
-                "user_version": 3,
+                "user_version": 10,
                 "active_swarms": 1,
                 "total_swarms": 2,
             },
@@ -520,8 +520,8 @@ class TestHealthRoute(_ApiCase):
         self.assertEqual(SwarmDB(self.db_path).inspect_health().user_version, 1)
 
         body = self.get_ok("/health")
-        self.assertEqual(body["db"]["user_version"], 3)
-        self.assertEqual(_on_disk(self.db_path)[0], 3)
+        self.assertEqual(body["db"]["user_version"], 10)
+        self.assertEqual(_on_disk(self.db_path)[0], 10)
 
         closed_path = Path(self._tmpdir.name) / "plugin-data" / "swarm-board" / "closed-v1.db"
         seed_v1(closed_path, state="closed")
@@ -562,7 +562,7 @@ class TestRoutesInDeleteMode(_ApiCase):
         self.start(swarm_id, "impl-1")
         self.post(swarm_id, "impl-1", "hello @coordinator")
         self.db_path.chmod(0o644)
-        self.assertEqual(_on_disk(self.db_path), (3, "delete", 0o644))
+        self.assertEqual(_on_disk(self.db_path), (10, "delete", 0o644))
 
         for path in (
             "/health",
@@ -573,7 +573,7 @@ class TestRoutesInDeleteMode(_ApiCase):
             "/activity",
         ):
             self.get_ok(path)
-            self.assertEqual(_on_disk(self.db_path), (3, "delete", 0o644), path)
+            self.assertEqual(_on_disk(self.db_path), (10, "delete", 0o644), path)
 
     def test_health_reports_the_delete_mode_on_disk_as_a_value(self) -> None:
         self.seed_swarm()
@@ -583,7 +583,7 @@ class TestRoutesInDeleteMode(_ApiCase):
                 "exists": True,
                 "journal_mode": "delete",
                 "foreign_keys": True,
-                "user_version": 3,
+                "user_version": 10,
                 "active_swarms": 1,
                 "total_swarms": 1,
             },
@@ -602,7 +602,7 @@ class TestRoutesInDeleteMode(_ApiCase):
 
         self.assertEqual(dispatch(ctx, "GET", "/swarms", {}).body["swarms"], [])
         self.assertEqual(seen, [self.db_path])
-        self.assertEqual(_on_disk(self.db_path), (3, "delete", 0o600))
+        self.assertEqual(_on_disk(self.db_path), (10, "delete", 0o600))
 
 
 class TestRouting(_ApiCase):
@@ -651,9 +651,10 @@ class TestSwarmListRoute(_ApiCase):
         )
         self.assertEqual((summary["stalled"], summary["needs_attention"]), (False, 0))
         self.assertEqual(set(summary), {
-            "id", "title", "state", "head_seq", "rev", "running_count", "member_count",
+            "id", "title", "state", "lead_session_id", "head_seq", "rev", "running_count", "member_count",
             "stalled", "reason", "next_actor", "needs_you", "stall_episode", "lead_ended",
-            "needs_attention", "created_at", "updated_at", "closed_at",
+            "lead_session_title",
+            "open_decisions", "needs_attention", "failed_members", "created_at", "updated_at", "closed_at",
         })  # fmt: skip
 
     def test_state_filter(self) -> None:
@@ -829,6 +830,19 @@ class TestSwarmDetailRoute(_SeededSwarmCase):
         later = self.get_ok(f"/swarms/{self.swarm_id}", rev=str(rev))
         self.assertEqual((later["unchanged"], later["stall"]["stalled"]), (True, True))
 
+    def test_every_detail_answer_carries_the_time_of_the_server(self) -> None:
+        """The pane reads it as ``last_activity_at + idle_seconds``, to tell a fresh post from an old one."""
+        self.post_many(1)
+        self.clock.advance(91)
+        path = f"/swarms/{self.swarm_id}"
+        full = self.get_ok(path)
+        delta = self.get_ok(path, since="0")
+        unchanged = self.get_ok(path, rev=str(full["rev"]), since="1")
+        self.assertEqual([b.get("mode") for b in (full, delta, unchanged)], ["full", "delta", None])
+        for body in (full, delta, unchanged):
+            stall = body["stall"]
+            self.assertEqual(stall["last_activity_at"] + stall["idle_seconds"], int(self.clock.now))
+
     def test_since_returns_a_delta_of_newer_posts(self) -> None:
         self.post_many(2)
         first = self.get_ok(f"/swarms/{self.swarm_id}")
@@ -880,7 +894,8 @@ class TestSwarmDetailRoute(_SeededSwarmCase):
             {"id": self.swarm_id, "rev": first["rev"], "unchanged": True},
         )
         self.assertEqual(
-            set(body), {"id", "rev", "unchanged", "overview", "stall", "stall_episode", "lead_ended"}
+            set(body),
+            {"id", "rev", "unchanged", "overview", "stall", "stall_episode", "lead_ended", "open_decisions"},
         )
 
     def test_since_beyond_head_falls_back_to_full_snapshot(self) -> None:
@@ -1279,15 +1294,18 @@ class TestDashboardShim(_ShimCase):
             manifest,
             {
                 "name": "swarm-board",
-                "version": "1.0.0-beta.1",
+                "version": "1.0.0-beta.2",
                 "tab": {"path": "/swarm-board", "hidden": True},
                 "api": "plugin_api.py",
             },
         )
 
-    def test_only_synchronous_get_routes_are_registered(self) -> None:
+    def test_only_synchronous_routes_and_one_write_are_registered(self) -> None:
         routes = self.run_shim(lambda shim: list(shim.router.routes))
-        self.assertEqual({method for method, _, _ in routes}, {"GET"})
+        self.assertEqual(
+            [(method, path) for method, path, _ in routes if method != "GET"],
+            [("POST", "/swarms/{swarm_id}/decisions/answers")],
+        )
         self.assertTrue(
             {
                 "/health",
@@ -1303,7 +1321,16 @@ class TestDashboardShim(_ShimCase):
         tree = ast.parse(SHIM_PATH.read_text(encoding="utf-8"))
         self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)])
 
-    def test_module_holds_no_mutable_state_besides_the_router(self) -> None:
+    def test_the_two_requests_of_a_poll_name_their_round(self) -> None:
+        def asked(shim: ModuleType) -> list[Any]:
+            with mock.patch.object(shim, "_serve") as serve:
+                self.route(shim, "/swarms")(state="active", poll="p.1")
+                self.route(shim, "/swarms/{swarm_id}")("sw_1", poll="p.1")
+            return [(path, query["round"]) for path, query in (call.args for call in serve.call_args_list)]
+
+        self.assertEqual(self.run_shim(asked), [("/swarms", "p.1"), ("/swarms/sw_1", "p.1")])
+
+    def test_module_holds_only_the_router_and_one_import_of_the_handlers(self) -> None:
         def globals_after_requests(shim: ModuleType) -> tuple[dict[str, Any], dict[str, Any], set[str]]:
             before = dict(vars(shim))
             modules_before = set(sys.modules)
@@ -1315,7 +1342,7 @@ class TestDashboardShim(_ShimCase):
         before, after, new_modules = self.run_shim(globals_after_requests)
         self.assertEqual(before.keys(), after.keys())
         self.assertTrue(all(before[k] is after[k] for k in before))
-        self.assertEqual(new_modules, set())
+        self.assertEqual(len({name.split(".")[0] for name in new_modules}), 1)
         mutable = [
             name
             for name, value in after.items()
@@ -1323,7 +1350,7 @@ class TestDashboardShim(_ShimCase):
             and not isinstance(value, (ModuleType, type, str, int, Path, tuple, frozenset, type(None)))
             and not callable(value)
         ]
-        self.assertEqual(mutable, ["router"])
+        self.assertEqual(mutable, ["router", "_handlers"])
 
     def test_health_through_the_shim_never_creates_the_database(self) -> None:
         body = self.run_shim(lambda shim: self.route(shim, "/health")(profile="other"))
@@ -1344,7 +1371,7 @@ class TestDashboardShim(_ShimCase):
             [(n, f, ex, str(Path(p).resolve())) for n, f, ex, p in self.plugin_db_calls],
             [("swarm-board", "swarm.db", True, str(self.db_path.resolve()))],
         )
-        self.assertEqual(_on_disk(self.db_path), (3, "delete", 0o600))
+        self.assertEqual(_on_disk(self.db_path), (10, "delete", 0o600))
 
     def test_swarm_routes_read_the_active_profile_database(self) -> None:
         swarm_id = self.seed_swarm()
@@ -1531,7 +1558,7 @@ class TestDashboardShimWithRealHermesConfig(_ShimCase):
 
 @unittest.skipUnless(importlib.util.find_spec("fastapi") is not None, "FastAPI is only in Hermes' runtime")
 class TestDashboardShimWithRealFastAPI(_ShimCase):
-    def test_router_exposes_only_get_routes(self) -> None:
+    def test_router_exposes_get_routes_and_the_one_post(self) -> None:
         def methods(shim: ModuleType) -> list[tuple[str, set[str], bool]]:
             return [
                 (route.path, set(route.methods), inspect.iscoroutinefunction(route.endpoint))
@@ -1541,7 +1568,8 @@ class TestDashboardShimWithRealFastAPI(_ShimCase):
         routes = self.run_shim(methods, with_fastapi=False)
         self.assertTrue(routes)
         for path, route_methods, is_async in routes:
-            self.assertTrue(route_methods <= {"GET", "HEAD"}, (path, route_methods))
+            allowed = {"POST"} if path == "/swarms/{swarm_id}/decisions/answers" else {"GET", "HEAD"}
+            self.assertTrue(route_methods <= allowed, (path, route_methods))
             self.assertFalse(is_async, path)
 
     @unittest.skipUnless(importlib.util.find_spec("httpx") is not None, "TestClient needs httpx")

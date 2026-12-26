@@ -3,11 +3,9 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { PLUGIN_PATH, absent, button, cleanup, click, hasButton, member, openPane, setup, textOf } from './harness.mjs'
+import { absent, button, cleanup, click, hasButton, member, openPane, setup, textOf } from './harness.mjs'
 
 afterEach(cleanup)
-
-const { formatTime } = await import(new URL(`file://${PLUGIN_PATH}`).href)
 
 const ATTENTION = 'var(--portal-status-attention, var(--ui-status-warning))'
 const stalledSpec = {
@@ -57,12 +55,14 @@ function assertLoud(el, what) {
   assert.equal(el.style.fontWeight, '600', `${what}: bold weight`)
 }
 
-/** Setup and open the list pane, applying per-Swarm `updatedAt` timestamps before the first fetch. */
-async function openList({ language, swarms = [], updatedAt = {} } = {}) {
+/** Setup and open the list pane, applying per-Swarm timestamps before the first fetch. */
+async function openList({ language, swarms = [], updatedAt = {}, times = {} } = {}) {
   const now = Math.floor(Date.now() / 1000)
   const env = await setup({ language, swarms })
   for (const spec of swarms) {
-    env.backend.swarm(spec.id).updated_at = updatedAt[spec.id] ?? now - 5 * 60
+    const swarm = env.backend.swarm(spec.id)
+    swarm.updated_at = updatedAt[spec.id] ?? now - 5 * 60
+    if (times[spec.id]) Object.assign(swarm, times[spec.id])
   }
   const pane = await openPane(env)
   return { env, pane, now }
@@ -130,10 +130,10 @@ test('each row shows a small still queen mark (no worker ants), bold title on ac
   assert.equal(meta !== null, true, 'meta line rendered with [data-row-meta]')
   assert.equal(hasMutedColor(meta, activeRow), true, 'meta line uses muted ink')
   const parts = textOf(meta).split('·').map((part) => part.trim())
-  assert.equal(parts.length, 3, `meta line has 3 dot-separated parts: ${textOf(meta)}`)
+  assert.equal(parts.length, 2, `meta line has 2 dot-separated parts: ${textOf(meta)}`)
   assertPhrase(parts[0], 2, 'members')
   assertPhrase(parts[1], 3, 'posts')
-  assert.ok(parts[2].length > 0, 'last-change part is non-empty')
+  assert.equal(activeRow.querySelector('[data-row-times]') !== null, true, 'times line rendered with [data-row-times]')
 })
 
 test('row meta line handles singular and plural counts for members and posts in en and pt-BR', async () => {
@@ -165,14 +165,26 @@ test('row meta line handles singular and plural counts for members and posts in 
   }
 })
 
-test('last change shows absolute date and time via formatTime (no relative words) in en and pt-BR', async () => {
-  const now = Math.floor(Date.now() / 1000)
+test('rows show start/end from created_at/closed_at, never updated_at, in en and pt-BR', async () => {
+  const created = 1_800_000_000
+  const closed = created + 47 * 60
+  const staleUpdated = created + 86_400
   const cases = [
-    { id: 'sw-sec', title: 'Just updated', state: 'active', updatedAt: now - 10 },
-    { id: 'sw-hr', title: 'Earlier today', state: 'active', updatedAt: now - 2 * 3600 },
-    { id: 'sw-old', title: 'Older work', state: 'closed', updatedAt: now - 21 * 86400 },
+    {
+      id: 'sw-open',
+      title: 'Open work',
+      state: 'active',
+      closedAt: null,
+      expected: { en: 'started 5:00 AM · active 10:00', 'pt-BR': 'iniciado 05:00 · ativo 10:00' },
+    },
+    {
+      id: 'sw-done',
+      title: 'Closed work',
+      state: 'closed',
+      closedAt: closed,
+      expected: { en: '5:00 AM–5:47 AM · 47 min 00 s', 'pt-BR': '05:00–05:47 · 47 min 00 s' },
+    },
   ]
-  const relativeWord = /(?<!\p{L})(?:just\s+now|agora|ago|há)(?!\p{L})/iu
 
   for (const language of ['en', 'pt-BR']) {
     const { env, pane } = await openList({
@@ -183,23 +195,30 @@ test('last change shows absolute date and time via formatTime (no relative words
         state,
         members: [member('impl-1', state === 'closed' ? { run_state: 'stopped', status: 'done' } : {})],
       })),
-      updatedAt: Object.fromEntries(cases.map(({ id, updatedAt }) => [id, updatedAt])),
+      times: Object.fromEntries(
+        cases.map(({ id, closedAt }) => [id, { created_at: created, closed_at: closedAt, updated_at: staleUpdated }]),
+      ),
     })
 
-    for (const { id, updatedAt } of cases) {
-      const meta = pane.querySelector(`[data-swarm-row="${id}"] [data-row-meta]`)
-      assert.equal(meta !== null, true, `${language} ${id}: [data-row-meta] present`)
-      const rawMeta = meta.textContent ?? ''
-      const parts = rawMeta.split('·').map((s) => s.trim())
-      assert.equal(parts.length, 3, `${language} ${id}: expected 3 meta parts, got "${rawMeta}"`)
-
-      const expected = formatTime(updatedAt, language)
-      assert.ok(expected.length > 0, `${language} ${id}: formatTime returns non-empty string`)
-      assert.equal(parts[2], expected, `${language} ${id}: last change matches formatTime`)
-      assert.doesNotMatch(rawMeta, relativeWord, `${language} ${id}: meta text contains no relative words, got "${rawMeta}"`)
+    for (const { id, expected } of cases) {
+      const times = pane.querySelector(`[data-swarm-row="${id}"] [data-row-times]`)
+      assert.equal(times !== null, true, `${language} ${id}: [data-row-times] present`)
+      assert.equal(textOf(times), expected[language], `${language} ${id}: start/end from created_at and closed_at`)
+      const row = pane.querySelector(`[data-swarm-row="${id}"]`)
+      const meta = row.querySelector('[data-row-meta]')
+      assert.equal(textOf(meta).split('·').length, 2, `${language} ${id}: meta line carries no date`)
+      assert.equal(
+        textOf(row).includes(language === 'en' ? '1/16/27' : '16/01/2027'),
+        false,
+        `${language} ${id}: updated_at date never shown`,
+      )
     }
 
-    assert.equal(env.liveIntervals().length, 1, `${language}: only the single polling interval is live`)
+    assert.deepEqual(
+      env.liveIntervals().map((timer) => timer.ms).sort((a, b) => a - b),
+      [1000, 1500],
+      `${language}: shared clock plus polling interval`,
+    )
     await cleanup()
   }
 })
@@ -449,7 +468,11 @@ test('zero ant animation timers start on the Swarm list or empty state', async (
     ],
   })
   assert.equal(walkers(list.env), 0, 'zero 250ms ant ticker intervals on Swarm list')
-  assert.equal(list.env.liveIntervals().length, 1, 'only the single polling interval is live on Swarm list')
+  assert.deepEqual(
+    list.env.liveIntervals().map((timer) => timer.ms).sort((a, b) => a - b),
+    [1000, 1500],
+    'one shared timer clock plus the polling interval on Swarm list',
+  )
   await cleanup()
 
   // Empty state: zero 250ms ant tickers.

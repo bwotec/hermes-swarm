@@ -86,7 +86,7 @@ run_with_gate_lock() {
   fi
   local lock_fd rc=0
   exec {lock_fd}>>"$GATE_LOCK" || fail_env "cannot open gate lock: $GATE_LOCK"
-  flock -x "$lock_fd"
+  flock -x "$lock_fd" || fail_env "cannot take gate lock with flock: $GATE_LOCK"
   "$@" || rc=$?
   flock -u "$lock_fd" 2>/dev/null || true
   exec {lock_fd}>&-
@@ -121,12 +121,24 @@ pid_running() {
   [ "$state" != "Z" ] && [ "$state" != "X" ]
 }
 
+# The run folder <gate>/run.XXXXXX that holds the TMPDIR of a test.
+run_dir_of() {
+  local rest="${2#"$1"/}"
+  printf '%s/%s' "$1" "${rest%%/*}"
+}
+
+# Print PATH with only node hidden. A folder that has node often has bash and the core tools too,
+# so a folder of links to everything else in it takes its place.
 path_without_node() {
   local IFS=':'
-  local dir out=""
+  local dir links out=""
   for dir in $PATH; do
     [ -n "$dir" ] || continue
-    [ -x "$dir/node" ] && continue
+    if [ -x "$dir/node" ]; then
+      links="$(mktemp -d "$SCRATCH/no-node.XXXXXX")" || return 1
+      find "$(readlink -f "$dir")" -mindepth 1 -maxdepth 1 ! -name node -exec ln -s -t "$links" {} + || return 1
+      dir="$links"
+    fi
     out="${out:+$out:}$dir"
   done
   printf '%s' "$out"
@@ -137,6 +149,7 @@ REPO="$SCRATCH/repo"
 mkdir -p "$REPO/scripts" "$REPO/desktop" "$REPO/tests/desktop"
 cp -p "$REPO_ROOT/scripts/check.sh" "$REPO/scripts/check.sh"
 cp -p "$REPO_ROOT/scripts/gate-rules.sh" "$REPO/scripts/gate-rules.sh"
+cp -p "$REPO_ROOT/scripts/unit_test_parts.py" "$REPO/scripts/unit_test_parts.py"
 cp -p "$REPO_ROOT/pyproject.toml" "$REPO/pyproject.toml"
 
 cat > "$REPO/desktop/plugin.js" <<'EOF'
@@ -238,6 +251,8 @@ mkdir -p "$SHARED_GATE_TMP"
 # Case 1: Desktop test count under LC_ALL=C.
 case_1_lc_all_c() {
   local name="LC_ALL=C desktop test count"
+  local tree
+  tree="$(git -C "$REPO" rev-parse HEAD^{tree})" || fail_env "cannot read probe tree"
   local out
   out="$(
     env -u SWARM_BOARD_NODE \
@@ -256,6 +271,9 @@ case_1_lc_all_c() {
   fi
   if ! printf '%s\n' "$out" | grep -Fxq '      1 desktop tests'; then
     errs+=("missing '      1 desktop tests'")
+  fi
+  if ! grep -Eq "^      tree=$tree toolchain=[0-9a-f]{64}$" <<< "$out"; then
+    errs+=("missing clean tree and toolchain fingerprint")
   fi
   if printf '%s\n' "$out" | grep -Fq 'ran 0 tests'; then
     errs+=("unexpected 'ran 0 tests' failure")
@@ -276,6 +294,7 @@ case_2_relative_overrides() {
   local caller="$SCRATCH/caller"
   mkdir -p "$caller/bin" "$caller/rel-desktop" "$caller/rel-mods"
   ln -s "$REAL_NODE" "$caller/bin/node"
+  printf '# tracked change\n' >> "$REPO/tests/__init__.py"
 
   local out
   out="$(
@@ -291,7 +310,11 @@ case_2_relative_overrides() {
       PROBE_EXPECT_DESKTOP_NODE_MODULES="$caller/rel-mods" \
       "$REPO/scripts/check.sh" --fast 2>&1 || true
   )"
+  git -C "$REPO" restore tests/__init__.py || fail_env "cannot restore probe"
   local errs=()
+  if ! grep -Eq '^      tree=dirty toolchain=[0-9a-f]{64}$' <<< "$out"; then
+    errs+=("tracked change did not mark tree dirty")
+  fi
   if ! printf '%s\n' "$out" | grep -Fxq 'ok    node --check desktop/*.js'; then
     errs+=("missing 'ok    node --check desktop/*.js'")
   fi
@@ -319,7 +342,7 @@ case_3_node_discovery() {
   local wrapper_log="$SCRATCH/node-wrapper.log"
   local non_exec="$SCRATCH/non-exec-node"
   local path_no_node
-  path_no_node="$(path_without_node)"
+  path_no_node="$(path_without_node)" || fail_env "cannot build a PATH without node"
 
   mkdir -p "$hermes_dir" "$node_dir"
   ln -s "$REAL_HERMES" "$hermes_dir/hermes"
@@ -396,6 +419,26 @@ case_3_node_discovery() {
   fi
   if [ "$(printf '%s\n' "$out_nonexec" | tail -1)" != "GATE FAILED" ]; then
     errs+=("3c: last line was not GATE FAILED")
+  fi
+
+  # 3d: node shares its folder with bash and the core tools; hiding node must keep them.
+  local shared="$SCRATCH/shared-bin" tool path_shared out_shared
+  mkdir -p "$shared"
+  for tool in bash dirname env find ln mktemp readlink; do
+    ln -s "$(command -v "$tool")" "$shared/$tool" || fail_env "cannot link $tool"
+  done
+  ln -s "$REAL_NODE" "$shared/node"
+  path_shared="$(PATH="$shared" path_without_node)" || fail_env "cannot hide node from a shared folder"
+  out_shared="$(
+    env -u SWARM_BOARD_NODE \
+      -u SWARM_BOARD_NODE_TEST_MEMORY_MB \
+      PATH="$path_shared" \
+      SWARM_BOARD_GATE_TMP="$SHARED_GATE_TMP" \
+      SWARM_BOARD_BASE="$REPO_BASE" \
+      "$REPO/scripts/check.sh" --fast 2>&1 || true
+  )"
+  if ! printf '%s\n' "$out_shared" | grep -Fxq 'FAIL  node not found (set SWARM_BOARD_NODE)'; then
+    errs+=("3d: the gate did not run up to its node check: $(printf '%s\n' "$out_shared" | head -1)")
   fi
 
   if [ "${#errs[@]}" -eq 0 ]; then
@@ -491,7 +534,7 @@ case_4_memory_cap() {
   fi
 }
 
-# Case 5: Hermes runtime unit step imports fastapi, httpx, hermes_cli; python3 step does not.
+# Case 5: each unit step runs on its own interpreter, and the Hermes one imports fastapi, httpx, hermes_cli.
 case_5_hermes_runtime() {
   local name="Hermes runtime unit step imports fastapi, httpx, hermes_cli"
   local py_log="$SCRATCH/py-imports.log"
@@ -514,15 +557,28 @@ case_5_hermes_runtime() {
     errs+=("missing 'ok    unit tests (hermes runtime)'")
   fi
 
+  # Imports cannot tell the two apart: a system Python may have the Hermes packages too.
+  local want_system want_hermes
+  mkdir -p "$SCRATCH/runtime-home"
+  want_system="$(/usr/bin/python3 -I -c 'import sys; print(sys.executable)')"
+  want_hermes="$(HERMES_HOME="$SCRATCH/runtime-home" hermes --print-runtime-command \
+    | /usr/bin/python3 -I -c 'import json, sys; print(json.load(sys.stdin)[0])')"
+  [ -n "$want_system" ] || errs+=("cannot read the system interpreter")
+  [ -n "$want_hermes" ] || errs+=("cannot read the Hermes interpreter")
+
+  # The two steps run side by side, so either line can come first.
   local line_count line1 line2
   line_count="$(wc -l < "$py_log")"
-  if [ "$line_count" -lt 2 ]; then
+  if [ "$line_count" -ne 2 ]; then
     errs+=("expected 2 probe log lines (python3 + hermes runtime), got $line_count")
   else
-    line1="$(sed -n '1p' "$py_log")"
-    line2="$(sed -n '2p' "$py_log")"
-    if printf '%s\n' "$line1" | grep -Fq 'fastapi=True httpx=True hermes_cli=True'; then
-      errs+=("python3 step unexpectedly imported all three: $line1")
+    line1="$(grep -F "exe=$want_system fastapi=" "$py_log")"
+    line2="$(grep -vF "exe=$want_system fastapi=" "$py_log")"
+    if [ "${line1%% fastapi=*}" != "exe=$want_system" ]; then
+      errs+=("python3 step did not run on $want_system: $line1")
+    fi
+    if [ "${line2%% fastapi=*}" != "exe=$want_hermes" ]; then
+      errs+=("hermes runtime step did not run on $want_hermes: $line2")
     fi
     if ! printf '%s\n' "$line2" | grep -Fq 'fastapi=True httpx=True hermes_cli=True'; then
       errs+=("hermes runtime step did not import all three: $line2")
@@ -739,7 +795,7 @@ case_6_cleanup() {
   seen_tmpdir="$(head -1 "$tmpdir_log" 2>/dev/null || true)"
   case "$seen_tmpdir" in
     "$gate_fail"/run.*/tmp)
-      run_dir_fail="${seen_tmpdir%/tmp}"
+      run_dir_fail="$(run_dir_of "$gate_fail" "$seen_tmpdir")"
       ;;
     *)
       errs+=("6a: expected TMPDIR under $gate_fail/run.*/tmp, got '$seen_tmpdir'")
@@ -772,6 +828,7 @@ case_7_full_cleanup() {
     "$repo_full/tests/integration" "$gate_full"
   cp -p "$REPO_ROOT/scripts/check.sh" "$repo_full/scripts/check.sh"
   cp -p "$REPO_ROOT/scripts/gate-rules.sh" "$repo_full/scripts/gate-rules.sh"
+  cp -p "$REPO_ROOT/scripts/unit_test_parts.py" "$repo_full/scripts/unit_test_parts.py"
   cp -p "$REPO_ROOT/scripts/check-plugin.sh" "$repo_full/scripts/check-plugin.sh"
   cp -p "$REPO_ROOT/tests/integration/plugin_check.py" "$repo_full/tests/integration/plugin_check.py"
   cp -p "$REPO_ROOT/pyproject.toml" "$repo_full/pyproject.toml"
@@ -844,7 +901,7 @@ EOF
   seen_tmpdir="$(head -1 "$tmpdir_log" 2>/dev/null || true)"
   case "$seen_tmpdir" in
     "$gate_full"/run.*/tmp)
-      run_dir_full="${seen_tmpdir%/tmp}"
+      run_dir_full="$(run_dir_of "$gate_full" "$seen_tmpdir")"
       ;;
     *)
       errs+=("7: expected TMPDIR under $gate_full/run.*/tmp, got '$seen_tmpdir'")
@@ -860,6 +917,175 @@ EOF
   fi
 }
 
+# Case 8: Setup and every step print indented timing lines right after exact ok/FAIL lines.
+case_8_step_timings() {
+  local name="step timing lines follow exact ok/FAIL lines"
+  : > "$REPO/untracked"
+  local out
+  out="$(
+    env -u SWARM_BOARD_NODE \
+      -u SWARM_BOARD_NODE_TEST_MEMORY_MB \
+      SWARM_BOARD_GATE_TMP="$SHARED_GATE_TMP" \
+      SWARM_BOARD_BASE="$REPO_BASE" \
+      "$REPO/scripts/check.sh" --fast 2>&1 || true
+  )"
+  local errs=()
+  local check_out
+  check_out="$(/usr/bin/python3 -I -B -c '
+import re, sys
+
+lines = sys.stdin.read().splitlines()
+took_re = re.compile(r"^      took [0-9]+\.[0-9] s$")
+dev_env_re = re.compile(r"^      dev env setup took [0-9]+\.[0-9] s$")
+setup_re = re.compile(r"^      setup took [0-9]+\.[0-9] s$")
+errs = []
+
+try:
+    repo_idx = lines.index("== Repo checks")
+except ValueError:
+    print("missing == Repo checks header")
+    sys.exit(0)
+
+try:
+    first_step_idx = lines.index("ok    ruff check")
+except ValueError:
+    print("missing exact line: ok    ruff check")
+    sys.exit(0)
+
+header_slice = lines[repo_idx + 1 : first_step_idx]
+provenance = [line for line in lines if line.startswith("      tree=")]
+if len(provenance) != 1 or not re.fullmatch(r"      tree=dirty toolchain=[0-9a-f]{64}", provenance[0]):
+    errs.append(f"expected one dirty provenance line for untracked file, got {provenance!r}")
+if not any(dev_env_re.match(line) for line in header_slice):
+    errs.append("missing dev env setup timing line before first step")
+if not any(setup_re.match(line) for line in header_slice):
+    errs.append("missing setup timing line before first step")
+
+ok_steps = [
+    "ruff check",
+    "ruff format --check",
+    "unit tests (python3)",
+    "unit tests (hermes runtime)",
+    "node --check desktop/*.js",
+    "node --test tests/desktop",
+]
+for step_name in ok_steps:
+    exact = f"ok    {step_name}"
+    if exact not in lines:
+        errs.append(f"missing exact line: {exact}")
+        continue
+    idx = lines.index(exact)
+    nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
+    if not took_re.match(nxt):
+        errs.append(f"expected timing line after {exact!r}, got {nxt!r}")
+
+fail_indices = [
+    i for i, line in enumerate(lines)
+    if re.match(r"^FAIL  mypy --strict \(rc=[0-9]+\)$", line)
+]
+if not fail_indices:
+    errs.append("missing FAIL  mypy --strict (rc=N) line")
+else:
+    idx = fail_indices[0]
+    nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
+    if not took_re.match(nxt):
+        errs.append(f"expected timing line after {lines[idx]!r}, got {nxt!r}")
+
+for err in errs:
+    print(err)
+' <<< "$out" 2>&1)" || errs+=("timing verifier failed (rc=$?)")
+
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] && errs+=("$line")
+  done <<< "$check_out"
+
+  if [ "${#errs[@]}" -eq 0 ]; then
+    record_ok "$name"
+  else
+    record_fail "$name" "${errs[@]}"
+  fi
+}
+
+# Case 9: even on a cold cache, provenance reads the install, not the caller's profile.
+case_9_offline_provenance() {
+  local name="cold provenance stays offline and inside the gate"
+  local caller="$SCRATCH/cold-caller" bin="$SCRATCH/cold-bin" gate="$SCRATCH/cold-gate"
+  local install="$SCRATCH/cold-install" errs=() out first stamp tool
+  mkdir -p "$caller/.hermes" "$bin" "$gate" "$install" || fail_env "cold probe setup"
+  for tool in python ruff mypy; do ln -s /bin/true "$bin/$tool"; done
+  cat > "$bin/hermes" <<'EOF'
+#!/bin/sh
+case "$1" in
+  pm) echo "${0%/*}/python" ;;
+  --version) echo 'TRIPWIRE: version can check for updates' >&2; exit 97 ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$bin/hermes"
+  for stamp in first second missing; do
+    if [ "$stamp" = missing ]; then
+      rm "$install/install-stamp.json"
+    else
+      printf '{"displayVersion":"1.2.3","commit":"%s"}\n' "$stamp" > "$install/install-stamp.json"
+    fi
+    out="$(env HOME="$caller" HERMES_HOME="$caller/.hermes" PATH="$bin:$PATH" \
+      HERMES_INSTALL_DIR="$install" SWARM_BOARD_GATE_TMP="$gate" SWARM_BOARD_BASE="$REPO_BASE" \
+      "$REPO/scripts/check.sh" --fast 2>&1 || true)"
+    if grep -Fq 'TRIPWIRE: version' <<< "$out"; then
+      errs+=("provenance launched hermes --version on a cold cache")
+      break
+    fi
+    if [ "$stamp" = missing ]; then
+      grep -Fxq 'FAIL  gate provenance' <<< "$out" || errs+=("missing stamp did not fail setup")
+      if grep -q '^      tree=' <<< "$out"; then errs+=("missing stamp yielded a fingerprint"); fi
+    else
+      local identity
+      identity="$(grep -E '^      tree=.* toolchain=[0-9a-f]{64}$' <<< "$out")"
+      [ -n "$identity" ] || errs+=("missing provenance for $stamp stamp")
+      if [ "$stamp" = first ]; then
+        first="$identity"
+      elif [ "$first" = "$identity" ]; then
+        errs+=("stamp change did not alter fingerprint")
+      fi
+    fi
+  done
+  [ -z "$(ls -A "$caller/.hermes")" ] || errs+=("caller profile changed")
+  if [ "${#errs[@]}" -eq 0 ]; then
+    record_ok "$name"
+  else
+    record_fail "$name" "${errs[@]}"
+  fi
+}
+
+# Case 10: a scenario never runs unlocked. Uses its own lock file and no gate step.
+case_10_lock_required() {
+  local name="a failing or missing flock stops the scenario"
+  local bin="$SCRATCH/flock-bin" ran="$SCRATCH/flock-ran" errs=() kind out rc
+  mkdir -p "$bin/failing" "$bin/missing"
+  printf '#!/bin/sh\nexit 1\n' > "$bin/failing/flock"
+  chmod +x "$bin/failing/flock"
+  for kind in failing missing; do
+    rc=0
+    out="$(
+      GATE_LOCK="$SCRATCH/flock.lock"
+      PATH="$bin/$kind"
+      run_with_gate_lock eval ': > "$ran"' 2>&1
+    )" || rc=$?
+    [ "$rc" -ne 0 ] || errs+=("$kind flock: expected non-zero exit")
+    [ ! -e "$ran" ] || errs+=("$kind flock: the scenario ran without the lock")
+    [[ "$out" == *"FAIL  cannot take gate lock"* ]] || errs+=("$kind flock: missing setup failure, got '$out'")
+    rm -f "$ran"
+  done
+  (GATE_LOCK="$SCRATCH/flock.lock"; run_with_gate_lock eval ': > "$ran"') || errs+=("working flock: scenario failed")
+  [ -e "$ran" ] || errs+=("working flock: the scenario did not run")
+  if [ "${#errs[@]}" -eq 0 ]; then
+    record_ok "$name"
+  else
+    record_fail "$name" "${errs[@]}"
+  fi
+}
+
 run_with_gate_lock case_1_lc_all_c
 run_with_gate_lock case_2_relative_overrides
 run_with_gate_lock case_3_node_discovery
@@ -867,6 +1093,9 @@ run_with_gate_lock case_4_memory_cap
 run_with_gate_lock case_5_hermes_runtime
 run_with_gate_lock case_6_cleanup
 run_with_gate_lock case_7_full_cleanup
+run_with_gate_lock case_8_step_timings
+run_with_gate_lock case_9_offline_provenance
+case_10_lock_required
 
 printf '%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

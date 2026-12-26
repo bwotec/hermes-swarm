@@ -317,9 +317,10 @@ test('every CSS variable the pane uses is defined by design, not emitted by chan
   assert.deepEqual(usedVariables.filter((name) => !declared.has(name) && !applied.has(name)), [])
 })
 
-test('zero write calls: no POST, PUT, PATCH or DELETE and no request method option', () => {
-  assert.deepEqual(hits(/\b(POST|PUT|PATCH|DELETE)\b/), [])
-  assert.deepEqual(hits(/\bmethod\s*:/), [])
+test('one write call, the Decision answers: no other POST, and no PUT, PATCH or DELETE', () => {
+  const writes = hits(/\b(POST|PUT|PATCH|DELETE)\b|\bmethod\s*:/)
+  assert.equal(writes.length, 1, writes.join('\n'))
+  assert.match(writes[0], /await rest\(`\/swarms\/\$\{enc\([\w.]+\)\}\/decisions\/answers`, \{ method: 'POST', body: /)
   assert.deepEqual(hits(/\bfetch\s*\(|XMLHttpRequest|\bsocket\b/), [])
 })
 

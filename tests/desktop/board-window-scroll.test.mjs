@@ -37,7 +37,7 @@ test('reading post keeps its offset when Load earlier reveals folding >5-line po
   await click(el(pane, '[data-board-filter-toggle]'))
   await click(el(pane, '[data-board-resume-history]'))
   let seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 151, 350])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 350, 151])
 
   fakeFeedLayout({ clientHeight: 300, clientWidth: 360, lineHeight: 20, bodyHeight: (_el, { seq }) => (longSeqs.has(seq) ? 400 : 40), fast: true })
   await scrollFeed(pane, feed.scrollTop + offsetInFeed(pane, 180) - 35)
@@ -46,7 +46,7 @@ test('reading post keeps its offset when Load earlier reveals folding >5-line po
   env.clearCalls()
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 51, 250, 0])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 250, 51, 0])
   assert.deepEqual([foldedState(pane, 51), foldedState(pane, 150), foldedState(pane, 151)], ['true', 'true', null])
   assert.equal(offsetInFeed(pane, 180), 35, 'reading post keeps exact offset after folding posts enter and bottom rows leave')
 
@@ -57,7 +57,7 @@ test('reading post keeps its offset when Load earlier reveals folding >5-line po
   env.backend.addPosts('sw1', 3, 'verifier')
   await env.tick()
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 154, 353])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 353, 154])
   assert.equal(offsetInFeed(pane, 300), 45, 'reading post keeps exact offset when arrivals drop rows at the top')
 })
 
@@ -67,27 +67,27 @@ test('scrolling to the end of mounted rows reveals the next 100 loaded posts, ho
   await click(el(pane, '[data-board-filter-toggle]'))
   await click(el(pane, '[data-board-resume-history]'))
   let seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 151, 350])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 350, 151])
 
   fakeFeedLayout({ clientHeight: 300, postHeight: 100, fast: true })
   env.clearCalls()
   await click(button(pane, 'Load earlier'))
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 1, 200, 0])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 200, 1, 0])
   assert.equal(absent(pane, '[data-jump-latest]'), false)
 
-  await scrollFeed(pane, bottom(feed))
+  await scrollFeed(pane, 0)
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 101, 300])
-  assert.deepEqual([offsetInFeed(pane, 200), absent(pane, '[data-jump-latest]')], [200, false])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 300, 101])
+  assert.deepEqual([offsetInFeed(pane, 200), absent(pane, '[data-jump-latest]')], [0, false])
 
-  await scrollFeed(pane, bottom(feed))
+  await scrollFeed(pane, 0)
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 151, 350])
-  assert.deepEqual([offsetInFeed(pane, 300), absent(pane, '[data-jump-latest]')], [200, false])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1)], [200, 350, 151])
+  assert.deepEqual([offsetInFeed(pane, 300), absent(pane, '[data-jump-latest]')], [0, false])
 
-  await scrollFeed(pane, bottom(feed))
+  await scrollFeed(pane, 0)
   assert.equal(absent(pane, '[data-jump-latest]'), true)
 })
 
@@ -97,46 +97,47 @@ test('arrivals while reading away from newest or at the top of the window do not
   await click(el(pane, '[data-board-filter-toggle]'))
   await click(el(pane, '[data-board-resume-history]'))
   await click(button(pane, 'Load earlier'))
-  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [51, 250])
+  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [250, 51])
 
   fakeFeedLayout({ clientHeight: 300, postHeight: 100, fast: true })
   await scrollFeed(pane, feed.scrollTop + offsetInFeed(pane, 150) - 40)
   assert.equal(offsetInFeed(pane, 150), 40)
   env.backend.addPosts('sw1', 2, 'verifier')
   await env.tick()
-  assert.deepEqual([shownSeqs(pane).length, shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [200, 51, 250])
+  assert.deepEqual([shownSeqs(pane).length, shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [200, 250, 51])
   assert.deepEqual([offsetInFeed(pane, 150), pill(pane)], [40, 'Latest · 2 new'])
 
   await click(el(pane, '[data-jump-latest]'))
-  assert.deepEqual([shownSeqs(pane).length, shownSeqs(pane)[0], shownSeqs(pane).at(-1), absent(pane, '[data-jump-latest]')], [200, 153, 352, true])
+  assert.deepEqual([shownSeqs(pane).length, shownSeqs(pane)[0], shownSeqs(pane).at(-1), absent(pane, '[data-jump-latest]')], [200, 352, 153, true])
 
   await cleanup()
 
   const { env: env2, pane: pane2, feed: feed2 } = await openBoard(
-    Array.from({ length: 250 }, (_, i) => ({ author: 'impl-1', text: `q${i + 1}` })),
+    Array.from({ length: 251 }, (_, i) => ({ author: 'impl-1', text: `q${i + 1}` })),
     { clientHeight: 300, postHeight: 100, fast: true },
   )
-  await scrollFeed(pane2, 0)
-  const topOffset = offsetInFeed(pane2, 51)
-  env2.backend.addPost('sw1', { author: 'verifier', text: 'held while reading #51' })
+  await scrollFeed(pane2, feed2.scrollHeight - feed2.clientHeight)
+  const feedRect = feed2.getBoundingClientRect()
+  const readerNode = [...pane2.querySelectorAll('[data-seq]')].find(
+    (node) => node.getBoundingClientRect().bottom > feedRect.top,
+  )
+  if (!readerNode) throw new Error('missing reader')
+  const readerSeq = readerNode.getAttribute('data-seq')
+  const readerOffset = offsetInFeed(pane2, readerSeq)
+  assert.equal(readerOffset, 0, 'precondition: the oldest-edge reader sits at offset 0')
+
+  env2.backend.addPost('sw1', { author: 'verifier', text: 'held while reading older edge' })
   await env2.tick()
-  assert.deepEqual([shownSeqs(pane2).length, shownSeqs(pane2)[0], shownSeqs(pane2).at(-1)], [200, 51, 250])
-  assert.deepEqual([offsetInFeed(pane2, 51), pill(pane2)], [topOffset, 'Latest · 1 new'])
+  assert.deepEqual([shownSeqs(pane2).length, shownSeqs(pane2)[0], shownSeqs(pane2).at(-1)], [200, 251, 52])
+  assert.deepEqual([offsetInFeed(pane2, readerSeq), pill(pane2)], [readerOffset, 'Latest · 1 new'])
+
+  env2.backend.addPost('sw1', { author: 'verifier', text: 'held through the second arrival' })
+  await env2.tick()
+  assert.deepEqual([shownSeqs(pane2).length, shownSeqs(pane2)[0], shownSeqs(pane2).at(-1)], [200, 251, 52])
+  assert.deepEqual([offsetInFeed(pane2, readerSeq), pill(pane2)], [readerOffset, 'Latest · 2 new'])
 
   await click(el(pane2, '[data-jump-latest]'))
-  assert.deepEqual([shownSeqs(pane2)[0], shownSeqs(pane2).at(-1)], [52, 251])
-
-  await scrollFeed(pane2, feed2.scrollTop + offsetInFeed(pane2, 53))
-  assert.equal(offsetInFeed(pane2, 53), 0)
-  env2.backend.addPost('sw1', { author: 'verifier', text: 'mounts and drops #52' })
-  await env2.tick()
-  assert.deepEqual([shownSeqs(pane2).length, shownSeqs(pane2)[0], shownSeqs(pane2).at(-1)], [200, 53, 252])
-  assert.deepEqual([offsetInFeed(pane2, 53), pill(pane2)], [0, 'Latest · 1 new'])
-
-  env2.backend.addPost('sw1', { author: 'verifier', text: 'must not evict #53' })
-  await env2.tick()
-  assert.deepEqual([shownSeqs(pane2).length, shownSeqs(pane2)[0], shownSeqs(pane2).at(-1)], [200, 53, 252])
-  assert.deepEqual([offsetInFeed(pane2, 53), pill(pane2)], [0, 'Latest · 2 new'])
+  assert.deepEqual([shownSeqs(pane2)[0], shownSeqs(pane2).at(-1), feed2.scrollTop], [253, 54, 0])
 })
 
 test('remounting a previously jumped-to post never re-scrolls over the reading anchor or Jump to latest', async () => {
@@ -148,7 +149,7 @@ test('remounting a previously jumped-to post never re-scrolls over the reading a
   await click(el(pane, '[data-jump-latest]'))
   await scrollFeed(pane, feed.scrollTop + offsetInFeed(pane, 205) - 30)
   await click(button(pane, 'Load earlier'))
-  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1), offsetInFeed(pane, 205)], [101, 300, 30])
+  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1), offsetInFeed(pane, 205)], [300, 101, 30])
 
   await click(el(pane, '[data-jump-latest]'))
   await click(button(el(pane, '[data-seq="400"]'), '#250'))
@@ -156,8 +157,8 @@ test('remounting a previously jumped-to post never re-scrolls over the reading a
   await click(button(pane, 'Load earlier'))
   assert.equal(absent(pane, '[data-seq="250"]'), true)
   await click(el(pane, '[data-jump-latest]'))
-  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1), feed.scrollTop, absent(pane, '[data-jump-latest]')], [201, 400, bottom(feed), true])
+  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1), feed.scrollTop, absent(pane, '[data-jump-latest]')], [400, 201, 0, true])
   env.backend.addPost('sw1', { author: 'verifier', text: 'live 401' })
   await env.tick()
-  assert.deepEqual([shownSeqs(pane).at(-1), feed.scrollTop, absent(pane, '[data-jump-latest]')], [401, bottom(feed), true])
+  assert.deepEqual([shownSeqs(pane)[0], feed.scrollTop, absent(pane, '[data-jump-latest]')], [401, 0, true])
 })

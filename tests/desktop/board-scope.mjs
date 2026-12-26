@@ -1,7 +1,7 @@
 // Helpers for driving the Board scope controls in desktop tests.
 import assert from 'node:assert/strict'
 
-import { absent, click, select, settle } from './harness.mjs'
+import { absent, click } from './harness.mjs'
 
 function requireEl(root, selector) {
   const el = root.querySelector(selector)
@@ -9,15 +9,33 @@ function requireEl(root, selector) {
   return el
 }
 
-async function setMemberScope(root, member, kind) {
+/** Opens one of the panel's lists: `either`, `to`, `muted` or `from`. */
+export const openScopeList = (root, list) => click(requireEl(root, `[data-board-list="${list}"]`))
+
+/** The posts of one Member in one direction only, as one choice: any other pick is taken off. */
+export async function setMemberScope(root, member, kind) {
+  await pickMember(root, member, kind)
+  const chosen = requireEl(root, `[data-board-list="${kind}"] [data-board-list-value]`).textContent
+  assert.equal(chosen, `@${member}`, `the list "${kind}" has chosen the Member`)
+}
+
+async function pickMember(root, member, kind) {
+  await openScopeList(root, kind)
   const chip = requireEl(root, `[data-member-chip="${member}"]`)
   if (chip.getAttribute('aria-pressed') !== 'true') await click(chip)
-  const kindSelect = requireEl(root, 'select[data-board-scope-kind]')
-  await select(kindSelect, kind)
-  await settle()
-  if (kindSelect.value !== kind) {
-    throw new Error(`select[data-board-scope-kind] did not select "${kind}" (got "${kindSelect.value}")`)
-  }
+  if (kind === 'either') return
+  const other = kind === 'to' ? 'from'
+    : 'to'
+  await openScopeList(root, other)
+  const anyone = requireEl(root, '[data-board-anyone]')
+  if (anyone.getAttribute('aria-pressed') !== 'true') await click(anyone)
+  await openScopeList(root, kind)
+}
+
+/** Keeps the Member of the open list's pressed chip and changes only its direction. */
+export async function setScopeKind(root, kind) {
+  const chip = requireEl(root, '[data-member-chip][aria-pressed="true"]')
+  await setMemberScope(root, chip.getAttribute('data-member-chip'), kind)
 }
 
 export async function setScopeFrom(root, member) {

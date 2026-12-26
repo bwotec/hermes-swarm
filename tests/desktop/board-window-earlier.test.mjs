@@ -48,40 +48,40 @@ test('Load earlier reveals loaded posts in 100-post chunks with zero /messages r
 
   await click(button(pane, 'Load earlier'))
   let seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier-count]')], [200, 251, 450, true])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier-count]')], [200, 450, 251, true])
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier-count]')], [200, 151, 350, true])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier-count]')], [200, 350, 151, true])
 
   await click(el(pane, '[data-jump-latest]'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), textOf(el(pane, '[data-board-earlier-count]'))], [200, 351, 550, '200 earlier posts not shown'])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), textOf(el(pane, '[data-board-earlier-count]'))], [200, 550, 351, 'at least 100 stay older'])
 
   env.clearCalls()
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 251, 450, 0])
-  assert.equal(textOf(el(pane, '[data-board-earlier-count]')), '100 earlier posts not shown')
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length], [200, 450, 251, 0])
+  assert.equal(textOf(el(pane, '[data-board-earlier-count]')), 'the rest is not loaded')
 
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length, absent(pane, '[data-board-earlier-count]')], [200, 151, 350, 0, true])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), messagesCalls(env).length, absent(pane, '[data-board-earlier-count]')], [200, 350, 151, 0, true])
 
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
   assert.deepEqual(messagesCalls(env), ['/swarms/sw1/messages?before_seq=151&limit=100'])
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier-count]')], [200, 51, 250, true])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier-count]')], [200, 250, 51, true])
 
   env.clearCalls()
   await click(button(pane, 'Load earlier'))
   seqs = shownSeqs(pane)
   assert.deepEqual(messagesCalls(env), ['/swarms/sw1/messages?before_seq=51&limit=100'])
-  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier]')], [200, 1, 200, true])
+  assert.deepEqual([seqs.length, seqs[0], seqs.at(-1), absent(pane, '[data-board-earlier]')], [200, 200, 1, true])
 })
 
 const LOCALES = [
-  ['en', 'Load earlier', 'Retry', '1 earlier post not shown', '201 earlier posts not shown', 'Loading earlier posts…', 'Earlier posts could not be loaded.'],
-  ['pt-BR', 'Carregar anteriores', 'Tentar novamente', '1 post anterior não exibido', '201 posts anteriores não exibidos', 'Carregando posts anteriores…', 'Não foi possível carregar os posts anteriores.'],
+  ['en', 'Load earlier', 'Retry', 'none stay older', '101 stay older', 'Loading earlier posts…', 'Earlier posts could not be loaded.'],
+  ['pt-BR', 'Carregar anteriores', 'Tentar novamente', 'não resta nenhum', 'restam 101', 'Carregando posts anteriores…', 'Não foi possível carregar os posts anteriores.'],
 ]
 
 for (const [language, load, retry, one, many, loading, failed] of LOCALES) {
@@ -102,7 +102,7 @@ for (const [language, load, retry, one, many, loading, failed] of LOCALES) {
     ctrl.hold = false
     await ctrl.releaseAll()
     assert.deepEqual([el(pane, '[data-board-earlier]').getAttribute('data-state'), absent(pane, '[data-board-earlier] [role="status"]')], ['idle', true])
-    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [102, 301])
+    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [301, 102])
 
     ctrl.fail = true
     env.clearCalls()
@@ -110,17 +110,17 @@ for (const [language, load, retry, one, many, loading, failed] of LOCALES) {
     const stFailed = el(pane, '[data-board-earlier] [role="status"]')
     assert.deepEqual([el(pane, '[data-board-earlier]').getAttribute('data-state'), textOf(stFailed), stFailed.getAttribute('aria-live')], ['failed', failed, null])
     assert.deepEqual([hasButton(el(pane, '[data-board-earlier]'), retry), hasButton(pane, load)], [true, false])
-    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [102, 301])
+    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [301, 102])
 
     ctrl.restore()
     env.clearCalls()
     await click(button(el(pane, '[data-board-earlier]'), retry))
     assert.deepEqual(messagesCalls(env), ['/swarms/sw1/messages?before_seq=102&limit=100'])
     assert.deepEqual([el(pane, '[data-board-earlier]').getAttribute('data-state'), hasButton(pane, load)], ['idle', true])
-    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [2, 201])
+    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [201, 2])
 
     await click(button(el(pane, '[data-board-earlier]'), load))
-    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1), absent(pane, '[data-board-earlier]')], [1, 200, true])
+    assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1), absent(pane, '[data-board-earlier]')], [200, 1, true])
 
     await click(el(pane, '[data-jump-latest]'))
     assert.equal(textOf(el(pane, '[data-board-earlier-count]')), many)
@@ -129,7 +129,7 @@ for (const [language, load, retry, one, many, loading, failed] of LOCALES) {
     await click(button(el(pane, '[data-board-earlier]'), load))
     assert.equal(textOf(el(pane, '[data-board-earlier-count]')), one)
     await click(button(el(pane, '[data-board-earlier]'), load))
-    assert.deepEqual([shownSeqs(pane)[0], absent(pane, '[data-board-earlier]'), messagesCalls(env).length], [1, true, 0])
+    assert.deepEqual([shownSeqs(pane)[0], absent(pane, '[data-board-earlier]'), messagesCalls(env).length], [200, true, 0])
   })
 }
 
@@ -139,7 +139,7 @@ test('off-screen count reflects loaded visible posts under active filters', asyn
   await click(el(pane, '[data-board-filter-toggle]'))
 
   await setScopeFrom(pane, 'impl-1')
-  assert.deepEqual([shownSeqs(pane).length, textOf(el(pane, '[data-board-earlier-count]'))], [200, '50 earlier posts not shown'])
+  assert.deepEqual([shownSeqs(pane).length, textOf(el(pane, '[data-board-earlier-count]'))], [200, 'none stay older'])
 
   env.clearCalls()
   await click(button(pane, 'Load earlier'))

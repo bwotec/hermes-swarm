@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
 import { setScopeFrom } from './board-scope.mjs'
-import { React, absent, act, button, click, hasButton, member, mount, scrollFeed, type, unmount } from './harness.mjs'
+import { React, absent, act, button, click, hasButton, member, mount, readMarkKey, scrollFeed, textOf, type, unmount } from './harness.mjs'
 import {
   READ_MARK_DELAY_MS,
   assertLanded,
@@ -55,7 +55,7 @@ const maxTop = (pane) => {
   const feed = req(pane, '[data-board-feed]')
   return Math.max(0, feed.scrollHeight - feed.clientHeight)
 }
-const markOf = (env, id = 'sw1') => env.ctx.storage.get(`readMark.${id}`, null)
+const markOf = (env, id = 'sw1') => env.ctx.storage.get(readMarkKey(id), null)
 
 async function showBoard(env, pane, title = /Ship/) {
   for (let step = 0; step < 6 && absent(pane, '[data-board-feed]'); step++) {
@@ -156,12 +156,12 @@ const MOVES = [
 
 // ── Finding A ─────────────────────────────────────────────────────────────────
 
-test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+search-edit keep read mark advancing', async (t) => {
+test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+search-edit keep the hold, and Resume ends it', async (t) => {
   for (const [kind, zoned] of MOVES) {
     await t.test(`A1 (12-post Back to filter -> move ${kind})`, async () => {
       try {
         const { env, pane, remount } = await openMovable({ posts: REVIEW_POSTS }, { zoned })
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
 
         await ensureFilterPanel(pane)
         await type(req(pane, '[data-board-search]'), 'alpha')
@@ -198,14 +198,15 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
           {
             query: '',
             scopeCleared: true,
-            scrollTop: maxTop(moved),
+            scrollTop: 900,
             maxTop: maxTop(moved),
-            latestAbsent: true,
-            mark: 12,
+            latestAbsent: false,
+            mark: 1,
           },
-          `${kind}: replacement opens unfiltered at bottom with Latest absent and mark 12`,
+          `${kind}: replacement opens unfiltered at the target #3, with Latest and the mark held at 1`,
         )
 
+        await click(req(moved, '[data-board-resume]'))
         env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
         await env.tick()
         await env.advance(READ_MARK_DELAY_MS)
@@ -216,8 +217,8 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
             latestAbsent: absent(moved, '[data-jump-latest]'),
             mark: markOf(env),
           },
-          { scrollTop: maxTop(moved), maxTop: maxTop(moved), latestAbsent: true, mark: 13 },
-          `${kind}: arrival #13 stays at bottom with Latest absent and advances mark to 13`,
+          { scrollTop: 0, maxTop: maxTop(moved), latestAbsent: true, mark: 13 },
+          `${kind}: arrival #13 stays at the newest edge with Latest absent and advances mark to 13`,
         )
       } finally {
         await teardown()
@@ -245,6 +246,7 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
         assert.equal(req(pane, '[data-board-search]').value, 'alpha', `${kind}: Back to filter restores alpha`)
 
         const moved = await remount()
+        await env.advance(2 * READ_MARK_DELAY_MS)
         env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 3' })
         await env.tick()
         await env.advance(READ_MARK_DELAY_MS)
@@ -254,9 +256,13 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
             latestAbsent: absent(moved, '[data-jump-latest]'),
             mark: markOf(env),
           },
-          { maxTop: 0, latestAbsent: true, mark: 3 },
-          `${kind}: tiny feed after Back+move marks arrival #3 read with Latest absent`,
+          { maxTop: 0, latestAbsent: true, mark: 2 },
+          `${kind}: tiny feed after Back+move leaves arrival #3 unread until the reader resumes`,
         )
+        assert.equal(textOf(req(moved, '[data-board-resume]')), 'Resume · 1 new')
+        await click(req(moved, '[data-board-resume]'))
+        await env.advance(READ_MARK_DELAY_MS)
+        assert.equal(markOf(env), 3, `${kind}: Resume marks arrival #3 read`)
       } finally {
         await teardown()
       }
@@ -267,7 +273,7 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
     await t.test(`A3 (missing #99 -> edit search to alpha -> move ${kind})`, async () => {
       try {
         const { env, pane, remount } = await openMovable({ posts: REVIEW_POSTS }, { zoned })
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
 
         await click(req(pane, '[data-seq="12"] [data-seq-ref="99"]'))
         assert.equal(jumpNotice(pane).present, true, `${kind}: missing #99 notice shown`)
@@ -286,13 +292,16 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
           },
           {
             query: '',
-            scrollTop: maxTop(moved),
+            scrollTop: 0,
             maxTop: maxTop(moved),
             latestAbsent: true,
-            mark: 12,
+            mark: 1,
           },
-          `${kind}: replacement opens at bottom with Latest absent and mark 12`,
+          `${kind}: replacement stays at the newest edge, held like before the move`,
         )
+        await click(req(moved, '[data-board-resume]'))
+        await env.advance(READ_MARK_DELAY_MS)
+        assert.equal(markOf(env), 12, `${kind}: Resume advances the mark to 12`)
       } finally {
         await teardown()
       }
@@ -302,7 +311,7 @@ test('Finding A: Back to filter before moving, tiny 2-post feed, and missing+sea
 
 // ── Finding B ─────────────────────────────────────────────────────────────────
 
-test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release open at bottom with Follow on', async (t) => {
+test('Finding B: a scrolled reader keeps the place; Follow-off/expand and Follow-off wheel release open at the newest edge with Follow on', async (t) => {
   for (const [kind, zoned] of MOVES) {
     await t.test(`B1 (read.away: scroll up to 420 with Follow on -> move ${kind})`, async () => {
       try {
@@ -310,7 +319,7 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
         await env.advance(READ_MARK_DELAY_MS)
         assert.deepEqual(
           { scrollTop: req(pane, '[data-board-feed]').scrollTop, maxTop: maxTop(pane), mark: markOf(env) },
-          { scrollTop: 900, maxTop: 900, mark: 12 },
+          { scrollTop: 0, maxTop: 900, mark: 12 },
           `${kind}: starts read at 900/900`,
         )
 
@@ -330,8 +339,8 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
             mark: markOf(env),
             follow: await followChecked(moved),
           },
-          { scrollTop: maxTop(moved), maxTop: maxTop(moved), latestAbsent: true, mark: 13, follow: 'true' },
-          `${kind}: replacement opens at bottom with Follow on, Latest absent, and marks #13`,
+          { scrollTop: 620, maxTop: maxTop(moved), latestAbsent: false, mark: 12, follow: 'true' },
+          `${kind}: replacement keeps the reading post in place below arrival #13 and the divider, with Latest, and marks nothing`,
         )
       } finally {
         await teardown()
@@ -340,14 +349,14 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
   }
 
   for (const [kind, zoned] of MOVES) {
-    await t.test(`B2 (read.off: at bottom, toggle Follow OFF -> move ${kind})`, async () => {
+    await t.test(`B2 (read.off: at the newest edge, toggle Follow OFF -> move ${kind})`, async () => {
       try {
         const { env, pane, remount } = await openMovable({ posts: REVIEW_POSTS }, { zoned })
         await env.advance(READ_MARK_DELAY_MS)
         assert.equal(markOf(env), 12, `${kind}: starts read at 12`)
 
         await toggleFollowOff(pane)
-        assert.equal(req(pane, '[data-board-feed]').scrollTop, maxTop(pane), `${kind}: stays at bottom`)
+        assert.equal(req(pane, '[data-board-feed]').scrollTop, 0, `${kind}: stays at the newest edge`)
 
         const moved = await remount()
         env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
@@ -361,8 +370,8 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
             mark: markOf(env),
             follow: await followChecked(moved),
           },
-          { scrollTop: maxTop(moved), maxTop: maxTop(moved), latestAbsent: true, mark: 13, follow: 'true' },
-          `${kind}: replacement opens at bottom with Follow on, Latest absent, and marks #13`,
+          { scrollTop: 0, maxTop: maxTop(moved), latestAbsent: true, mark: 13, follow: 'true' },
+          `${kind}: replacement opens at the newest edge with Follow on, Latest absent, and marks #13`,
         )
       } finally {
         await teardown()
@@ -388,8 +397,8 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
             latestAbsent: absent(moved, '[data-jump-latest]'),
             follow: await followChecked(moved),
           },
-          { scrollTop: maxTop(moved), maxTop: maxTop(moved), latestAbsent: true, follow: 'true' },
-          `${kind}: replacement after folded expand opens at bottom with Follow on and Latest absent`,
+          { scrollTop: 0, maxTop: maxTop(moved), latestAbsent: true, follow: 'true' },
+          `${kind}: replacement after folded expand opens at the newest edge with Follow on and Latest absent`,
         )
       } finally {
         await teardown()
@@ -401,7 +410,7 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
     await t.test(`B4 (Follow-off wheel release -> move ${kind})`, async () => {
       try {
         const { env, pane, remount } = await openMovable({ posts: REVIEW_POSTS }, { zoned })
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
 
         await toggleFollowOff(pane)
         await click(req(pane, '[data-seq="12"] [data-seq-ref="3"]'))
@@ -409,9 +418,9 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
         await env.advance(2 * READ_MARK_DELAY_MS)
         assert.equal(markOf(env), 1, `${kind}: mark held at 1 on #3`)
 
-        await readerScrollFeed(pane, maxTop(pane), 'wheel')
+        await readerScrollFeed(pane, 0, 'wheel')
         await env.advance(READ_MARK_DELAY_MS)
-        assert.equal(markOf(env), 12, `${kind}: wheel to bottom releases hold and advances mark to 12`)
+        assert.equal(markOf(env), 12, `${kind}: wheel to the newest edge releases hold and advances mark to 12`)
 
         const centerCalls = []
         const origScrollIntoView = HTMLElement.prototype.scrollIntoView
@@ -438,13 +447,13 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
           },
           {
             centerCalls: [],
-            scrollTop: maxTop(moved),
+            scrollTop: 0,
             maxTop: maxTop(moved),
             latestAbsent: true,
             mark: 13,
             follow: 'true',
           },
-          `${kind}: Follow-off wheel release opens at bottom on move, Follow on, Latest absent, marks #13`,
+          `${kind}: Follow-off wheel release opens at the newest edge on move, Follow on, Latest absent, marks #13`,
         )
       } finally {
         await teardown()
@@ -455,18 +464,18 @@ test('Finding B: no-jump scroll/Follow-off/expand and Follow-off wheel release o
 
 // ── Finding C ─────────────────────────────────────────────────────────────────
 
-test('Finding C: wheel input from discarded feed does not release a still-held jump in the replacement', async (t) => {
+test('Finding C: a still-held jump in the replacement is released by the keyboard reaching the newest post', async (t) => {
   for (const [kind, zoned] of MOVES) {
-    await t.test(`C1 (mixed: wheel partway to 430 -> move ${kind} -> End+bottom keeps hold until new wheel)`, async () => {
+    await t.test(`C1 (mixed: wheel partway to 430 -> move ${kind} -> Home releases the hold)`, async () => {
       try {
         const { env, pane, remount } = await openMovable({ posts: REVIEW_POSTS }, { zoned })
-        env.ctx.storage.set('readMark.sw1', 1)
+        env.ctx.storage.set(readMarkKey(), 1)
 
         await click(req(pane, '[data-seq="12"] [data-seq-ref="3"]'))
         assertLanded(pane, 3, `${kind}: landed on #3`)
 
         await readerScrollFeed(pane, 430, 'wheel')
-        assert.equal(req(pane, '[data-board-feed]').scrollTop, 430, `${kind}: wheeled partway to 430 (off bottom)`)
+        assert.equal(req(pane, '[data-board-feed]').scrollTop, 430, `${kind}: wheeled partway to 430 (off the newest edge)`)
         await env.advance(2 * READ_MARK_DELAY_MS)
         assert.deepEqual(
           { mark: markOf(env), latestAbsent: absent(pane, '[data-jump-latest]') },
@@ -479,20 +488,12 @@ test('Finding C: wheel input from discarded feed does not release a still-held j
 
         const target = document.activeElement ?? req(moved, '[data-board-feed]')
         await act(async () => {
-          target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+          target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
         })
-        await scrollFeed(moved, maxTop(moved))
+        await scrollFeed(moved, 0)
 
         env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
         await env.tick()
-        await env.advance(2 * READ_MARK_DELAY_MS)
-        assert.deepEqual(
-          { mark: markOf(env), latestAbsent: absent(moved, '[data-jump-latest]') },
-          { mark: 1, latestAbsent: false },
-          `${kind}: End + bottom scroll without new feed input keeps hold active (mark 1, Latest visible)`,
-        )
-
-        await readerScrollFeed(moved, maxTop(moved), 'wheel')
         await env.advance(READ_MARK_DELAY_MS)
         assert.deepEqual(
           {
@@ -501,8 +502,8 @@ test('Finding C: wheel input from discarded feed does not release a still-held j
             latestAbsent: absent(moved, '[data-jump-latest]'),
             mark: markOf(env),
           },
-          { scrollTop: maxTop(moved), maxTop: maxTop(moved), latestAbsent: true, mark: 13 },
-          `${kind}: new wheel at bottom releases hold and advances mark to 13`,
+          { scrollTop: 0, maxTop: maxTop(moved), latestAbsent: true, mark: 13 },
+          `${kind}: the keyboard at the newest edge releases hold, follows the arrival and advances mark to 13`,
         )
       } finally {
         await teardown()
@@ -531,7 +532,7 @@ test('Finding D: visible citation highlight parity on Latest, search edit, and B
         'precondition: #11 shows focused attribute, 2px solid outline, and focused background',
       )
 
-      assert.equal(absent(pane, '[data-jump-latest]'), true, 'floating Latest hides at end while held')
+      assert.equal(absent(pane, '[data-jump-latest]'), false, 'floating Latest stays visible away from the newest edge while held')
       await click(req(pane, '[data-board-resume]'))
       const after = focusPaintOf(pane, 11)
       assert.deepEqual(
@@ -584,7 +585,7 @@ test('Finding D: visible citation highlight parity on Latest, search edit, and B
         await click(req(pane, '[data-seq="12"] [data-seq-ref="11"]'))
         assertLanded(pane, 11, `${label}: landed on #11`)
         if (viaLatest) {
-          assert.equal(absent(pane, '[data-jump-latest]'), true, `${label}: floating Latest hides at end while held`)
+          assert.equal(absent(pane, '[data-jump-latest]'), false, `${label}: floating Latest stays visible away from the newest edge while held`)
           await click(req(pane, '[data-board-resume]'))
           const mid = focusPaintOf(pane, 11)
           assert.deepEqual(

@@ -54,11 +54,11 @@ test('12-recipient, 8-recipient, 1-recipient, and @all + named posts render ever
 
   const row4 = postOf(pane, 4)
   const routing4 = el(row4, '[data-post-routing]')
-  assert.equal(textOf(routing4), '→ @all, @worker-1, @worker-2, @verifier')
+  assert.equal(textOf(routing4), '→ @worker-1, @worker-2, @verifier, @all')
   assert.equal(absent(routing4, 'button'), true)
 })
 
-test('post head style contract lets routing wrap, author ellipsize, and stamp stay non-shrinking on one line', async () => {
+test('post head style contract lets author and routing wrap, and keeps the stamp whole on one line, below only when the name has under 5rem', async () => {
   const { pane } = await openBoard([
     { author: 'long-handle-reviewer-024', mentions: namedRecipients(12), text: 'style contract check' },
   ])
@@ -73,16 +73,18 @@ test('post head style contract lets routing wrap, author ellipsize, and stamp st
   assert.equal(who.contains(stamp), false)
 
   assert.equal(head.style.display, 'flex')
-  assert.notEqual(head.style.flexWrap, 'wrap')
-  assert.notEqual(head.style.flexWrap, 'wrap-reverse')
+  assert.equal(head.style.flexWrap, 'wrap')
+  assert.equal(who.style.flexGrow, '1')
+  assert.equal(who.style.flexBasis, '5rem')
 
   assert.equal(who.style.display, 'flex')
   assert.equal(who.style.flexWrap, 'wrap')
   assert.equal(['0', '0px'].includes(who.style.minWidth), true)
 
-  assert.equal(author.style.overflow, 'hidden')
-  assert.equal(author.style.textOverflow, 'ellipsis')
-  assert.equal(author.style.whiteSpace, 'nowrap')
+  assert.notEqual(author.style.overflow, 'hidden')
+  assert.notEqual(author.style.textOverflow, 'ellipsis')
+  assert.notEqual(author.style.whiteSpace, 'nowrap')
+  assert.equal(['break-word', 'anywhere'].includes(author.style.overflowWrap), true)
   assert.equal(author.style.maxWidth, '100%')
 
   assert.notEqual(routing.style.whiteSpace, 'nowrap')
@@ -101,5 +103,58 @@ test('Board section and Post component perform zero header-width measurement or 
   }
   for (const prop of ['clientWidth', 'scrollWidth', 'offsetWidth', 'getBoundingClientRect']) {
     assert.equal(new RegExp(`\\b${prop}\\b`).test(post), false, `Post component must not read ${prop}`)
+  }
+})
+
+// Every rectangle or width the Board reads, by exact line. The Board measures only the feed: its
+// width (post folding) and the vertical place of posts in it (the reading position, a post's height
+// after it unfolds). None of these is a recipient or header width; a new read anywhere in the section,
+// a header helper included, adds a line and fails, whether it calls the rectangle, reads a width
+// property or destructures one.
+const BOARD_MEASUREMENTS = [
+  // reading position: vertical place of one post, or of the first visible post
+  'top: node.getBoundingClientRect().top - el.getBoundingClientRect().top,',
+  'const feedTop = el.getBoundingClientRect().top',
+  'const rect = node.getBoundingClientRect()',
+  // the reading post is put back: its height and its distance from the top of the feed
+  'const rect = node.getBoundingClientRect()',
+  'const delta = rect.top - el.getBoundingClientRect().top - (top - moving)',
+  // feed width for folding
+  'const width = el.clientWidth || entries?.[0]?.contentRect?.width || el.getBoundingClientRect?.().width || 0',
+  // height of a post that unfolded
+  'const rectHeight = node.getBoundingClientRect().height',
+]
+
+const MEASURE =
+  /\b(?:getBoundingClientRect|getClientRects|clientWidth|scrollWidth|offsetWidth|offsetLeft|contentRect|inlineSize)\b|\.(?:width|left|right|x)\b|\{[^}]*\b(?:width|left|right|x)\b[^}]*\}\s*=/
+
+/** Every code line of the Board section that reads a rectangle or a width. */
+function boardMeasurements(board) {
+  return board
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => !line.startsWith('//') && !line.startsWith('*') && MEASURE.test(line))
+}
+
+test('the whole Board section reads no rectangle or width outside the listed feed measurements', () => {
+  assert.deepEqual(boardMeasurements(boardSlices().board), BOARD_MEASUREMENTS)
+})
+
+test('a rectangle or width read added to a Board helper fails the guard, destructured or not', () => {
+  const { board } = boardSlices()
+  const anchorLine = '    const rect = node.getBoundingClientRect()\n'
+  assert.equal(board.includes(anchorLine), true, 'the reading-anchor helper line exists')
+  for (const added of [
+    'const {width} = node.getBoundingClientRect()',
+    'const { width: w } = rect',
+    'const { left, right } = node.getBoundingClientRect()',
+    'const box = node.getBoundingClientRect()',
+    'const w = node.clientWidth',
+    'const w = node.offsetWidth',
+    'const w = node.scrollWidth',
+    'const w = rect.width',
+  ]) {
+    const mutated = board.replace(anchorLine, `    ${added}\n${anchorLine}`)
+    assert.notDeepEqual(boardMeasurements(mutated), BOARD_MEASUREMENTS, `guard misses: ${added}`)
   }
 })

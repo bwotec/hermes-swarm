@@ -24,8 +24,8 @@ class TestRunStateProjection(_BoardCase):
 
     def test_open_run_boundary_and_custom_stall_minutes(self) -> None:
         self.start("impl-1")
-        steps = [(3 * 5 * 60 - 1, 5, ACTIVE), (1, 5, UNCONFIRMED), (0, 10, ACTIVE)]
-        steps += [(3 * 5 * 60 - 1, 10, ACTIVE), (1, 10, UNCONFIRMED), (500, 10, UNCONFIRMED)]
+        steps = [(3 * 5 * 60 - 1, 10, ACTIVE), (1, 10, UNCONFIRMED), (0, 20, ACTIVE)]
+        steps += [(3 * 5 * 60 - 1, 20, ACTIVE), (1, 20, UNCONFIRMED), (500, 20, UNCONFIRMED)]
         for delta, mins, want in steps:
             self.clock.advance(delta)
             self.assertEqual(self.status_of("impl-1", stall_minutes=mins), want)
@@ -34,9 +34,9 @@ class TestRunStateProjection(_BoardCase):
         self.start("impl-1")
         self.clock.advance(10 * 60)
         self.post("impl-1", "still crunching")
-        self.clock.advance(20 * 60)  # 30m after start, 20m after post: confirmed
+        self.clock.advance(10 * 60)  # 20m after start, 10m after post: confirmed
         self.assertEqual(self.status_of("impl-1"), ACTIVE)
-        self.clock.advance(10 * 60)  # exact post cutoff (30m after post): still confirmed
+        self.clock.advance(5 * 60)  # exact post cutoff (15m after post): still confirmed
         self.assertEqual(self.status_of("impl-1"), ACTIVE)
         self.clock.advance(1)  # 1s past cutoff after post: expires
         self.assertEqual(self.status_of("impl-1"), UNCONFIRMED)
@@ -71,9 +71,9 @@ class TestRunStateProjection(_BoardCase):
         self.clock.advance(10 * 60)
         self.assertIsNone(self.overview()["impl-1"].run_open_since)  # young open Run
         self.post("impl-1", "still working")
-        self.clock.advance(20 * 60)
+        self.clock.advance(10 * 60)
         self.assertIsNone(self.overview()["impl-1"].run_open_since)  # confirmed by post
-        self.clock.advance(10 * 60 + 1)
+        self.clock.advance(5 * 60 + 1)
         ov = self.overview()
         self.assertEqual((ov["impl-1"].rule, ov["impl-1"].run_open_since), ("run_unconfirmed", started_at))
         self.assertEqual((ov["impl-2"].rule, ov["impl-2"].run_open_since), ("member_killed", None))
@@ -84,11 +84,11 @@ class TestRunStateProjection(_BoardCase):
 
     def test_stall_fires_only_once_running_worker_is_run_unconfirmed(self) -> None:
         self.start("impl-1")
-        self.clock.advance(3 * 10 * 60 - 1)
+        self.clock.advance(15 * 60 - 1)
         self.assertEqual((self.stall().stalled, self.stall().reason), (False, None))
         self.clock.advance(1)
         s = self.stall()
-        self.assertEqual((s.stalled, s.reason, s.idle_seconds), (True, "run_unconfirmed", 1800))
+        self.assertEqual((s.stalled, s.reason, s.idle_seconds), (True, "run_unconfirmed", 900))
 
     def test_stall_does_not_fire_while_confirmed_by_post_or_other_worker(self) -> None:
         self.start("impl-1")
@@ -98,7 +98,7 @@ class TestRunStateProjection(_BoardCase):
         self.assertEqual(self.status_of("impl-1"), ACTIVE)
         self.assertFalse(self.stall().stalled)
         self.start("impl-2")
-        self.clock.advance(15 * 60 + 1)
+        self.clock.advance(5 * 60 + 1)
         self.assertEqual((self.status_of("impl-1"), self.status_of("impl-2")), (UNCONFIRMED, ACTIVE))
         self.assertEqual((self.stall().stalled, self.stall().reason), (False, None))
 

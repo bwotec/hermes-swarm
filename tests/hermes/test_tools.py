@@ -124,20 +124,47 @@ class TestRegistration(PluginTestCase):
         schema = _manifest_config_schema()
         self.assertEqual(
             set(schema),
-            {"language", "stall_minutes", "retention_days", "max_live_members", "member_models"},
+            {
+                "language",
+                "stall_minutes",
+                "retention_days",
+                "max_live_members",
+                "member_models",
+                "show_last_action",
+                "show_work_links",
+                "call_notice",
+                "work_pictures",
+                "division",
+                "lane_size",
+            },
+        )
+        self.assertEqual(
+            (schema["division"]["choices"], schema["division"]["default"]),
+            ('[lanes, checkers, "off"]', "lanes"),
+        )
+        self.assertEqual(
+            (schema["show_last_action"]["type"], schema["show_last_action"]["default"]), ("bool", "true")
+        )
+        self.assertEqual(
+            (schema["show_work_links"]["type"], schema["show_work_links"]["default"]), ("bool", "true")
         )
         self.assertEqual(schema["language"]["type"], "str")
         self.assertEqual(schema["language"]["choices"], "[auto, en, pt-BR]")
         self.assertEqual(schema["language"]["default"], "auto")
-        expected_ints = {"stall_minutes": "10", "retention_days": "30", "max_live_members": "8"}
+        expected_ints = {
+            "stall_minutes": "10",
+            "retention_days": "30",
+            "max_live_members": "20",
+            "lane_size": "8",
+        }
         for key, default in expected_ints.items():
             self.assertEqual(schema[key]["type"], "int", key)
             self.assertEqual(schema[key]["default"], default, key)
 
 
-def _wave_warnings(warnings: list[str]) -> list[str]:
-    suffix = "has no public brief; the Board will not show its assignment"
-    return [w for w in warnings if not w.endswith(suffix)]
+def without_thread_warnings(warnings: list[str]) -> list[str]:
+    """Drop the enlist warning about Members in no Plan thread (pinned in test_enlist_thread)."""
+    return [w for w in warnings if not w.startswith("In no Plan thread:")]
 
 
 LEAD = "lead-session-1"
@@ -173,7 +200,13 @@ class TestAdminStart(AdminTestCase):
         )
         self.assertEqual(
             result,
-            {"ok": False, "error": "forbidden", "message": "swarm_admin is restricted to the Lead session"},
+            {
+                "ok": False,
+                "error": "forbidden",
+                "message": "swarm_admin is restricted to the Lead session. A Member asks @coordinator with "
+                "swarm_post for what it needs and goes on with its task. Any other subagent says it in its "
+                "final answer.",
+            },
         )
         self.assertFalse(self.ctx.db_path.exists())
 
@@ -198,7 +231,7 @@ class TestAdminStart(AdminTestCase):
         self.assertEqual(envelopes["rev-1"]["option_hint"], "review")
         self.assertTrue(envelopes["rev-1"]["header"].startswith(f"[swarm:{sid} member:rev-1]"))
         self.assertIn("checkin", envelopes["rev-1"]["header"])
-        self.assertEqual(_wave_warnings(result["warnings"]), [])
+        self.assertEqual(without_thread_warnings(result["warnings"]), [])
 
     def test_second_active_swarm_for_same_lead_is_rejected_with_close_hint(self) -> None:
         first = self.start([])
@@ -208,9 +241,17 @@ class TestAdminStart(AdminTestCase):
         self.assertIn(first["swarm_id"], second["message"])
         self.assertIn("close", second["message"])
 
+    def test_without_a_stored_value_a_swarm_takes_twenty_live_members(self) -> None:
+        started = self.start([{"name": f"ww{i}", "role": "scout"} for i in range(20)])
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(started["seats"], {"limit": 20, "used": 20, "free": 0})
+        refused = self.admin({"action": "enlist", "members": [{"name": "late", "role": "scout"}]})
+        self.assertEqual(refused["error"], "conflict")
+        self.assertIn("0 of 20 are free (max_live_members", refused["message"])
+
     def test_max_live_members_setting_caps_wave_one(self) -> None:
         self.ctx.set_setting("max_live_members", 2)
-        members = [{"name": f"w{i}", "role": "scout"} for i in range(3)]
+        members = [{"name": f"ww{i}", "role": "scout"} for i in range(3)]
         result = self.start(members)
         self.assertEqual(result["error"], "conflict")
         self.assertIn("max_live_members", result["message"])
@@ -219,14 +260,14 @@ class TestAdminStart(AdminTestCase):
     def test_mixed_producer_verifier_wave_warns_when_independent_completions_false(self) -> None:
         result = self.start(WAVE_MIXED)
         self.assertTrue(result["ok"], result)
-        self.assertIn(MIXED_WAVE_WARNING, result["warnings"])
+        self.assertIn(MIXED_WAVE_WARNING.format(names="impl-1, rev-1"), result["warnings"])
         self.assertNotIn("separate waves", " ".join(result["warnings"]))
 
     def test_mixed_producer_verifier_wave_does_not_warn_when_independent_completions_true(self) -> None:
         self.ctx.set_delegation(independent_completions=True)
         result = self.start(WAVE_MIXED)
         self.assertTrue(result["ok"], result)
-        self.assertNotIn(MIXED_WAVE_WARNING, result["warnings"])
+        self.assertNotIn(MIXED_WAVE_WARNING.format(names="impl-1, rev-1"), result["warnings"])
         mixed = [w for w in result["warnings"] if "independent_completions" in w]
         self.assertEqual(mixed, [], result["warnings"])
 
@@ -234,7 +275,7 @@ class TestAdminStart(AdminTestCase):
         self.ctx.set_delegation(independent_completions=True)
         writers = [{"name": "impl-1"}, {"name": "impl-2", "role": "worker", "workspace_policy": "inherit"}]
         result = self.start(writers)
-        self.assertEqual(len(_wave_warnings(result["warnings"])), 1)
+        self.assertEqual(len(without_thread_warnings(result["warnings"])), 1)
         self.assertIn("worktree_isolation", result["warnings"][0])
         self.assertIn("impl-1", result["warnings"][0])
         self.assertIn("impl-2", result["warnings"][0])
@@ -245,7 +286,7 @@ class TestAdminStart(AdminTestCase):
             {"name": "impl-1", "workspace_policy": "worktree"},
             {"name": "impl-2", "workspace_policy": "worktree"},
         ]
-        self.assertEqual(_wave_warnings(self.start(writers)["warnings"]), [])
+        self.assertEqual(without_thread_warnings(self.start(writers)["warnings"]), [])
 
     def test_disjoint_paths_writers_share_the_checkout_without_warning(self) -> None:
         """ADR 0006: checked, disjoint write sets make writers in one checkout safe."""
@@ -254,7 +295,7 @@ class TestAdminStart(AdminTestCase):
             {"name": "impl-1", "workspace_policy": "paths", "owned_paths": ["src/a"]},
             {"name": "impl-2", "workspace_policy": "paths", "owned_paths": ["src/b"]},
         ]
-        self.assertEqual(_wave_warnings(self.start(writers)["warnings"]), [])
+        self.assertEqual(without_thread_warnings(self.start(writers)["warnings"]), [])
 
     def test_writer_warning_names_the_three_safe_choices(self) -> None:
         self.ctx.set_delegation(independent_completions=True)
@@ -268,7 +309,7 @@ class TestAdminStart(AdminTestCase):
         self.ctx.set_delegation(independent_completions=True, worktree_isolation=True)
         wave: list[dict[str, Any]] = [*WAVE_MIXED, {"name": "impl-2"}]
         result = self.start(wave)
-        self.assertEqual(_wave_warnings(result["warnings"]), [])
+        self.assertEqual(without_thread_warnings(result["warnings"]), [])
 
     def test_start_without_title_is_a_validation_error(self) -> None:
         result = self.admin({"action": "start"})
@@ -315,7 +356,7 @@ class TestStartDirectiveNote(AdminTestCase):
                     self._clear_language()
                 else:
                     self.ctx.set_setting("language", setting)
-                started = self.start([{"name": "s1", "role": "scout", "brief": "Work."}])
+                started = self.start([{"name": "ss1", "role": "scout", "brief": "Work."}])
                 try:
                     self.assertTrue(started["ok"], started)
                     self.assertEqual(started["notes"], [START_DIRECTIVE_NOTE_EN])
@@ -337,7 +378,7 @@ class TestStartDirectiveNote(AdminTestCase):
                     self._clear_language()
                 else:
                     self.ctx.set_setting("language", setting)
-                started = self.start([{"name": "s1", "role": "scout", "brief": "Work."}])
+                started = self.start([{"name": "ss1", "role": "scout", "brief": "Work."}])
                 try:
                     self.assertTrue(started["ok"], started)
                     self.assertEqual(started["notes"], [START_DIRECTIVE_NOTE_PT_BR])
@@ -347,7 +388,7 @@ class TestStartDirectiveNote(AdminTestCase):
     def test_start_notes_fail_open_to_english_on_config_errors(self) -> None:
         self.ctx.config = {"display": {"language": "pt-BR"}}
         self.ctx.config_error = RuntimeError("unreadable")
-        started_cfg_err = self.start([{"name": "s1", "role": "scout", "brief": "Work."}])
+        started_cfg_err = self.start([{"name": "ss1", "role": "scout", "brief": "Work."}])
         try:
             self.assertTrue(started_cfg_err["ok"], started_cfg_err)
             self.assertEqual(started_cfg_err["notes"], [START_DIRECTIVE_NOTE_EN])
@@ -358,7 +399,7 @@ class TestStartDirectiveNote(AdminTestCase):
         self.ctx.config = {}
         self.ctx.set_setting("language", "pt-BR")
         with mock.patch.object(self.ctx, "get_config", side_effect=RuntimeError("boom")):
-            started_get_err = self.start([{"name": "s2", "role": "scout", "brief": "Work."}])
+            started_get_err = self.start([{"name": "ss2", "role": "scout", "brief": "Work."}])
         try:
             self.assertTrue(started_get_err["ok"], started_get_err)
             self.assertEqual(started_get_err["notes"], [START_DIRECTIVE_NOTE_EN])
@@ -368,7 +409,7 @@ class TestStartDirectiveNote(AdminTestCase):
         self.ctx.config = {"display": {"language": "pt-BR"}}
         self.ctx.config_error = RuntimeError("unreadable")
         with mock.patch.object(self.ctx, "get_config", side_effect=RuntimeError("boom")):
-            started_both_err = self.start([{"name": "s3", "role": "scout", "brief": "Work."}])
+            started_both_err = self.start([{"name": "ss3", "role": "scout", "brief": "Work."}])
         try:
             self.assertTrue(started_both_err["ok"], started_both_err)
             self.assertEqual(started_both_err["notes"], [START_DIRECTIVE_NOTE_EN])
@@ -404,11 +445,11 @@ class TestStartDirectiveNote(AdminTestCase):
             with self.subTest(language=language, routing="default"):
                 self.ctx.config = {}
                 self.ctx.set_setting("language", language)
-                started = self.start([{"name": "s1", "role": "scout", "brief": "Work."}])
+                started = self.start([{"name": "ss1", "role": "scout", "brief": "Work."}])
                 try:
                     self.assertEqual(started["notes"], [expected_directive])
                     enlisted = self.admin(
-                        {"action": "enlist", "members": [{"name": "s2", "role": "scout", "brief": "More."}]}
+                        {"action": "enlist", "members": [{"name": "ss2", "role": "scout", "brief": "More."}]}
                     )
                     self.assertTrue(enlisted["ok"], enlisted)
                     self.assertNotIn("directive", enlisted)
@@ -420,14 +461,16 @@ class TestStartDirectiveNote(AdminTestCase):
                 self.ctx.config = {"delegation": model_map}
                 self.ctx.set_setting("language", language)
                 self.ctx.set_setting("member_models", "auto")
-                started = self.start([{"name": "s1", "role": "scout", "option": "general", "brief": "Work."}])
+                started = self.start(
+                    [{"name": "ss1", "role": "scout", "option": "general", "brief": "Work."}]
+                )
                 try:
                     self.assertEqual(started["notes"], [expected_directive, auto_note])
                     enlisted = self.admin(
                         {
                             "action": "enlist",
                             "members": [
-                                {"name": "s2", "role": "scout", "option": "general", "brief": "More."}
+                                {"name": "ss2", "role": "scout", "option": "general", "brief": "More."}
                             ],
                         }
                     )
@@ -477,7 +520,10 @@ class SwarmTestCase(AdminTestCase):
 
     def checkin(self, member: str, **kw: Any) -> dict[str, Any]:
         """A direct child of the Lead (recorded by subagent_start) claims ``member``."""
-        self.spawn(task_id=kw.get("task_id", "sa-0-impl"), session_id=kw.get("session_id", "child-impl"))
+        # The marker arrives before the session id, so Check-in must open the Run.
+        self.spawn(
+            task_id=kw.get("task_id", "sa-0-impl"), session_id="", goal=f"[swarm:{self.sid} member:{member}]"
+        )
         return self.child("swarm_read", {"action": "checkin", "swarm_id": self.sid, "member": member}, **kw)
 
 
@@ -554,11 +600,12 @@ class TestPostAndReadIdentity(SwarmTestCase):
 
     def test_bound_child_posts_as_its_own_member(self) -> None:
         self.checkin("impl-1")
+        self.lead("swarm_post", {"text": "go"})
         result = self.post({"text": "[checkpoint] parser ready @rev-1 see #1", "refs": [1]})
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["swarm_id"], self.sid)
         self.assertEqual(result["author"], "impl-1")
-        self.assertEqual(result["seq"], 1)
+        self.assertEqual(result["seq"], 2)
         self.assertEqual(result["mentions"], ["rev-1"])
         self.assertFalse(result["mention_all"])
         self.assertEqual(result["refs"], [1])
@@ -635,16 +682,18 @@ class TestPostAndReadIdentity(SwarmTestCase):
         self.assertEqual(self.post({"text": "still here"})["error"], "authorization_error")
         self.assertEqual(self.child("swarm_read", {})["error"], "authorization_error")
 
-    def test_post_warns_on_unknown_killed_and_stopped_mentions(self) -> None:
+    def test_post_refuses_an_unknown_name_and_warns_on_killed_and_stopped_mentions(self) -> None:
         self.checkin("impl-1")
         self.admin({"action": "kill", "member": "rev-1"})
         # Stands in for the subagent_stop hook: stops a Run directly in the core store without firing hooks.
         SwarmBoard(self.ctx.db_path, clock=self.ctx.clock).finish_member_run("child-impl")
-        result = self.lead("swarm_post", {"text": "@ghost @rev-1 @impl-1 please look"})
+        refused = self.lead("swarm_post", {"text": "@ghost @rev-1 @impl-1 please look"})
+        self.assertEqual((refused["ok"], refused["unknown"]), (False, "@ghost"))
+        result = self.lead("swarm_post", {"text": "`@ghost` @rev-1 @impl-1 please look"})
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["mentions"], ["impl-1"])
         warnings = " | ".join(result["warnings"])
-        self.assertIn("@ghost", warnings)
+        self.assertNotIn("@ghost", warnings)
         self.assertIn("@rev-1 is killed", warnings)
         self.assertIn("@impl-1 is stopped", warnings)
         self.assertIn("continue", warnings)
@@ -654,6 +703,8 @@ class TestPostAndReadIdentity(SwarmTestCase):
         self.assertEqual(self.post({"text": "x", "refs": [0]})["error"], "validation_error")
         self.assertEqual(self.post({"text": "x", "refs": ["1"]})["error"], "validation_error")
         self.assertEqual(self.post({"text": "x", "refs": [True]})["error"], "validation_error")
+        for text in ("one", "two"):
+            self.lead("swarm_post", {"text": text})
         self.assertEqual(self.post({"text": "x", "refs": [2, 2, 1]})["refs"], [2, 1])
 
 
@@ -737,7 +788,7 @@ class TestReadFitsResultBudget(SwarmTestCase):
 
     def drain(self, args: dict[str, Any]) -> list[int]:
         delivered: list[int] = []
-        for _ in range(40):
+        for _ in range(130):  # a post of control characters takes four parts
             result = self.child("swarm_read", args)
             self.assertTrue(result["ok"], result)
             self.assertLessEqual(len(self.ctx.last_raw), RESULT_BUDGET)
@@ -745,6 +796,9 @@ class TestReadFitsResultBudget(SwarmTestCase):
             if not seqs:
                 self.assertFalse(result["has_more"])
                 break
+            if result.get("partial", {}).get("next_offset") is not None:
+                self.assertEqual((result["cursor_after"], result["has_more"]), (seqs[-1] - 1, True))
+                continue
             self.assertEqual(result["cursor_after"], seqs[-1])
             delivered += seqs
             if len(delivered) < 30:
@@ -761,7 +815,12 @@ class TestReadFitsResultBudget(SwarmTestCase):
 
     def test_large_status_block_still_fits_and_never_costs_posts(self) -> None:
         wide = [
-            {"name": f"s{i}", "role": "scout", "workspace_policy": "inherit", "owned_paths": ["p" * 200] * 60}
+            {
+                "name": f"ss{i}",
+                "role": "scout",
+                "workspace_policy": "inherit",
+                "owned_paths": ["p" * 200] * 60,
+            }
             for i in range(6)
         ]
         self.assertTrue(self.admin({"action": "enlist", "members": wide})["ok"])
@@ -771,12 +830,15 @@ class TestReadFitsResultBudget(SwarmTestCase):
     def test_explicit_refs_are_bounded_so_any_single_post_fits_a_read(self) -> None:
         huge = self.child("swarm_post", {"text": "see refs", "refs": list(range(1, 20_001))})
         self.assertEqual(huge["error"], "validation_error")
+        for i in range(64):
+            self.assertTrue(self.child("swarm_post", {"text": f"post {i + 1}"})["ok"])
+            self.ctx.clock.advance(2)
         self.assertTrue(self.child("swarm_post", {"text": "ok", "refs": list(range(1, 65))})["ok"])
 
     def test_status_failure_never_loses_posts(self) -> None:
         for text in ("one", "two", "three"):
             self.ctx.call_as_lead("swarm_post", {"text": text}, session_id=LEAD, conversation_id=LEAD_CONV)
-        with mock.patch("swarm_board.hermes.tools.status_view", side_effect=RuntimeError("status broke")):
+        with mock.patch("swarm_board.hermes.tools.status_page", side_effect=RuntimeError("status broke")):
             first = self.child("swarm_read", {"status": True})
         delivered = [m["seq"] for m in first.get("messages", [])]
         if first["ok"]:
@@ -796,7 +858,7 @@ class TestAdminLifecycle(SwarmTestCase):
         self.assertEqual(
             [e["marker"] for e in result["brief_envelopes"]], [f"[swarm:{self.sid} member:impl-2]"]
         )
-        self.assertEqual(len(_wave_warnings(result["warnings"])), 1)
+        self.assertEqual(len(without_thread_warnings(result["warnings"])), 1)
         self.assertIn("impl-1, impl-2", result["warnings"][0])
         self.assertIn("worktree_isolation", result["warnings"][0])
 
@@ -805,13 +867,13 @@ class TestAdminLifecycle(SwarmTestCase):
         self.ctx.set_delegation(independent_completions=False, worktree_isolation=True)
         result = self.admin({"action": "enlist", "members": [{"name": "rev-2", "role": "verifier"}]})
         self.assertTrue(result["ok"], result)
-        self.assertEqual(_wave_warnings(result["warnings"]), [])
+        self.assertEqual(without_thread_warnings(result["warnings"]), [])
 
     def test_enlisted_wave_mixing_worker_and_verifier_warns(self) -> None:
         self.ctx.set_delegation(independent_completions=False, worktree_isolation=True)
         wave = [{"name": "impl-2", "role": "worker"}, {"name": "rev-2", "role": "verifier"}]
         result = self.admin({"action": "enlist", "members": wave})
-        self.assertEqual(len(_wave_warnings(result["warnings"])), 1)
+        self.assertEqual(len(without_thread_warnings(result["warnings"])), 1)
         self.assertIn("independent_completions", result["warnings"][0])
 
     def test_enlist_never_recycles_killed_or_reserved_names(self) -> None:
@@ -828,7 +890,7 @@ class TestAdminLifecycle(SwarmTestCase):
 
     def test_enlist_enforces_max_live_members(self) -> None:
         self.ctx.set_setting("max_live_members", 3)
-        two = [{"name": "a1", "role": "scout"}, {"name": "a2", "role": "scout"}]
+        two = [{"name": "aa1", "role": "scout"}, {"name": "aa2", "role": "scout"}]
         result = self.admin({"action": "enlist", "members": two})
         self.assertEqual(result["error"], "conflict")
         self.assertIn("max_live_members", result["message"])
@@ -851,7 +913,7 @@ class TestAdminLifecycle(SwarmTestCase):
         self.ctx.call_as_lead(
             "swarm_post", {"text": "@impl-1 go"}, session_id=LEAD, conversation_id=LEAD_CONV
         )
-        status = self.admin({"action": "status"})
+        status = self.admin({"action": "status", "detail": "full"})
         self.assertTrue(status["ok"], status)
         swarm = status["swarm"]
         self.assertEqual(
@@ -872,7 +934,7 @@ class TestAdminLifecycle(SwarmTestCase):
                 "language": "pt-BR",
                 "stall_minutes": 10,
                 "retention_days": 30,
-                "max_live_members": 8,
+                "max_live_members": 20,
                 "independent_completions": True,
                 "worktree_isolation": True,
                 "allow_gateway_injection": False,
@@ -929,7 +991,7 @@ class TestStatusStallFromProjection(SwarmTestCase):
         self.core.finish_member_run(session_id)  # stands in for the subagent_stop hook
 
     def status(self) -> dict[str, Any]:
-        result = self.admin({"action": "status"})
+        result = self.admin({"action": "status", "detail": "full"})
         self.assertTrue(result["ok"], result)
         return result
 
@@ -1003,7 +1065,7 @@ class TestNeverRaises(SwarmTestCase):
         {"action": "start", "title": ["x"]},
         {"action": "start", "title": "t", "members": "impl-9"},
         {"action": "start", "title": "t", "members": [1]},
-        {"action": "start", "title": "t", "members": [{"name": "x", "owned_paths": "src"}]},
+        {"action": "start", "title": "t", "members": [{"name": "xx", "owned_paths": "src"}]},
         {"action": "enlist", "members": [{"name": "Bad Name!"}]},
         {"action": "plan", "plan": []},
         {"action": "kill"},
@@ -1084,14 +1146,16 @@ class TestConfigFailOpen(PluginTestCase):
         ctx.config["delegation"] = {"independent_completions": "yes", "worktree_isolation": 1}
         register(ctx)
         ctx.call_as_lead("swarm_admin", {"action": "start", "title": "t"}, session_id=LEAD)
-        config = ctx.call_as_lead("swarm_admin", {"action": "status"}, session_id=LEAD)["config"]
+        config = ctx.call_as_lead("swarm_admin", {"action": "status", "detail": "full"}, session_id=LEAD)[
+            "config"
+        ]
         self.assertEqual(
             config,
             {
                 "language": "auto",
                 "stall_minutes": 10,
                 "retention_days": 30,
-                "max_live_members": 8,
+                "max_live_members": 20,
                 "independent_completions": False,
                 "worktree_isolation": False,
                 "allow_gateway_injection": False,
@@ -1110,7 +1174,7 @@ class TestConfigFailOpen(PluginTestCase):
         ctx.config = {"plugins": {"entries": {"swarm-board": {"allow_gateway_injection": True}}}}
         register(ctx)
         ctx.call_as_lead("swarm_admin", {"action": "start", "title": "t"}, session_id=LEAD)
-        status = ctx.call_as_lead("swarm_admin", {"action": "status"}, session_id=LEAD)
+        status = ctx.call_as_lead("swarm_admin", {"action": "status", "detail": "full"}, session_id=LEAD)
         self.assertIs(status["config"]["allow_gateway_injection"], True)
 
 
@@ -1146,8 +1210,8 @@ class TestJournalPolicyThroughThePlugin(PluginTestCase):
             **subagent_start_payload(
                 parent_session_id=LEAD,
                 child_subagent_id="sa-0-impl",
-                child_session_id="child-impl",
-                child_goal="Work.",
+                child_session_id="",
+                child_goal=f"[swarm:{sid} member:impl-1] Work.",
             ),
         )
         checkin = child("swarm_read", {"action": "checkin", "swarm_id": sid, "member": "impl-1"})

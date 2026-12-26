@@ -402,16 +402,16 @@ class TestLeadPromptSection(unittest.TestCase):
 
 
 class TestCoordinatorSkillMemberNaming(unittest.TestCase):
-    """AC 3: coordinator skill instructs Member naming from the Lead prompt line and scopes it."""
-
-    def test_start_section_documents_member_naming_rule_ascii_and_scope(self) -> None:
+    def test_start_section_documents_job_names_and_scope(self) -> None:
         section = _h2_section(COORDINATOR_SKILL, "Start: one call, then one dispatch")
-        self.assertIn("Swarm Board:", section)
-        self.assertIn("^[a-z0-9][a-z0-9_-]{0,23}$", section)
-
+        self.assertIn(
+            "Omit `name` for automatic job names. Supply it for groups (max 21 characters), "
+            "Plan owners or @mentions in the same call. Every `name` must be ASCII and match "
+            "`^[a-z0-9][a-z0-9_-]{0,23}$` with a word (at least two consecutive letters), not a "
+            "ticket code.",
+            section,
+        )
         plain = _plain(section)
-        for concept in ("system prompt", "language", "ascii", "accent", "portuguese", "verificacao"):
-            self.assertIn(concept, plain, f"Missing {concept!r} in coordinator Start section")
         self.assertRegex(
             plain,
             r"(?:member\s+names?\s+only|only\s+(?:to\s+|for\s+)?member\s+names?)",
@@ -446,7 +446,7 @@ class TestReadmeLanguageMemberNaming(unittest.TestCase):
 
         self.assertRegex(
             plain,
-            r"(?:member\s+names?\s+only|only\s+(?:to\s+|for\s+)?member\s+names?|member\s+naming\s+only)",
+            r"some tool guidance is localized too.*conversation language and are never translated",
         )
         scope_blocks = [b for b in blocks if re.search(r"\b(?:conversation|chat)\s+language\b", b)]
         self.assertTrue(scope_blocks, "Expected conversation/chat language scope in README ## Language")

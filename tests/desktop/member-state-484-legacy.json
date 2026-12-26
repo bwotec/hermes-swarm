@@ -1,0 +1,126 @@
+{
+ "en": [
+  {
+   "name": "coordinator",
+   "text": "Coordinator @coordinator Lead · Working#1 post 1 Lead session Posts",
+   "sha256": "5a98310c979fba095c4dd0f3976d7558bd3ff73a85ebcb78df36a04df9750e35"
+  },
+  {
+   "name": "coder-1",
+   "text": "Worker 1 @coder-1 Working 09:59Route: not recorded yet · 1 Run Run started · no post yet Transcript Posts",
+   "sha256": "da415522f1f7444b6f60621d3a69020f6d586f33fa406f5ef4aa254cd9fbbe6f"
+  },
+  {
+   "name": "coder-5",
+   "text": "Worker 5 @coder-5 Reported done · Run still openRoute: not recorded yet · 1 Run · #5 post 5 Transcript Posts",
+   "sha256": "dd87c546749ae0bb2e331a158ead711e4fe53cd19c2004d5755e9fa960fd271a"
+  },
+  {
+   "name": "coder-9",
+   "text": "Worker 8 @coder-9 Needs attentionRoute: not recorded yet · 1 Run Run started · no post yet Transcript Posts",
+   "sha256": "0978361549af8f95e775d05402740fb2ea7fb8e6c042589598cbc07cec0b023c"
+  },
+  {
+   "name": "reviewer-1",
+   "text": "Verifier @reviewer-1 DoneRoute: not recorded yet · 1 Run · #12 ACCEPT @coder-6 Transcript Posts",
+   "sha256": "83f827d3057d567c396a00464c2ae1e7e289f80f0414d162a5f8013d5e8ba6c8"
+  },
+  {
+   "name": "coder-8",
+   "text": "Worker 7 @coder-8 Standing by after a RunRoute: not recorded yet · 1 Run · #8 post 8 Transcript Posts",
+   "sha256": "c5cfae8dd499245969e181b4fc833e3f2422ade341b428ea96e2d8ce870642c5"
+  },
+  {
+   "name": "coder-7",
+   "text": "Worker 6 @coder-7 Needs attentionRoute: not recorded yet · 1 Run · #7 Had unread Mentions when its last Run ended post 7 Transcript Posts",
+   "sha256": "2acfd886516cfbe718bd724fbe211a9985a3d9a2c3600d73905ba90d1c4ef85d"
+  },
+  {
+   "name": "coder-4",
+   "text": "Worker 4 @coder-4 DoneRoute: not recorded yet · 1 Run · #4 post 4 Transcript Posts",
+   "sha256": "224a0f767164ae43219046ef296653ddd9bd12385a4d0730da0e577ef86ccf8b"
+  },
+  {
+   "name": "coder-3",
+   "text": "Worker 3 @coder-3 In reviewRoute: not recorded yet · 1 Run · #3 post 3 Transcript Posts",
+   "sha256": "4b6c59bc1d206ba413b3a4f020849da786de229d7b7bbb452a61f05fd79626bd"
+  },
+  {
+   "name": "coder-2",
+   "text": "Worker 2 @coder-2 Waiting on @reviewer-1Route: not recorded yet · 1 Run · #2 post 2 Transcript Posts",
+   "sha256": "c6ce58d7fbe030a722a54edf91342de3e6bea32db60e08a3313ef474064092d5"
+  },
+  {
+   "name": "coder-11",
+   "text": "Worker 9 @coder-11 Needs attentionPlanned route: default · 0 Runs No posts yet Transcript Posts",
+   "sha256": "fc1092923a84437a4f8023d20985f6a3f58b221e553f6e2a0aa03b75c56e6e5b"
+  },
+  {
+   "name": "coder-12",
+   "text": "Worker 10 @coder-12 Not startedPlanned route: default · 0 Runs No posts yet Transcript Posts",
+   "sha256": "284aaefa7435c16a84a5c412e31e578e2830abd1c8837139368b81dc90370704"
+  }
+ ],
+ "pt-BR": [
+  {
+   "name": "coordinator",
+   "text": "Coordenador @coordinator Lead · Trabalhando#1 post 1 Sessão do Lead Posts",
+   "sha256": "89125fbc482abdb29ab0dec81209297a4b6c3d45170a7da9eb0ed2d202ce7d49"
+  },
+  {
+   "name": "coder-1",
+   "text": "Worker 1 @coder-1 Trabalhando 09:59Rota: ainda não registrada · 1 Run Run iniciado · ainda sem post Transcrição Posts",
+   "sha256": "2e9d77000c3098cc5a693c9fe8d3a993793853ed4949aca47f228a77687e4841"
+  },
+  {
+   "name": "coder-5",
+   "text": "Worker 5 @coder-5 Conclusão informada · Run ainda abertoRota: ainda não registrada · 1 Run · #5 post 5 Transcrição Posts",
+   "sha256": "de03573f6d844127f425039c61cc98aa5ff1966b1c519a886409045abb943bdf"
+  },
+  {
+   "name": "coder-9",
+   "text": "Worker 8 @coder-9 Precisa de atençãoRota: ainda não registrada · 1 Run Run iniciado · ainda sem post Transcrição Posts",
+   "sha256": "7a2d985625ad081f0af31ba360239583e2fee12956da207ddf5a58acc1788638"
+  },
+  {
+   "name": "reviewer-1",
+   "text": "Verifier @reviewer-1 ConcluídoRota: ainda não registrada · 1 Run · #12 ACCEPT @coder-6 Transcrição Posts",
+   "sha256": "ce8853b0dacd17fa732cb21bce2b58679639f0936f01036808d59b2692a93ce7"
+  },
+  {
+   "name": "coder-8",
+   "text": "Worker 7 @coder-8 Em espera após um RunRota: ainda não registrada · 1 Run · #8 post 8 Transcrição Posts",
+   "sha256": "6a37f005b7ec1cec98112d782f52dccdb03292a19b02e3898721e0a467758abe"
+  },
+  {
+   "name": "coder-7",
+   "text": "Worker 6 @coder-7 Precisa de atençãoRota: ainda não registrada · 1 Run · #7 Tinha Menções não lidas ao fim do último Run post 7 Transcrição Posts",
+   "sha256": "766aeb5e3c389033c07f2f037b09f78ac10245fd91a65d1ad600304c638c8827"
+  },
+  {
+   "name": "coder-4",
+   "text": "Worker 4 @coder-4 ConcluídoRota: ainda não registrada · 1 Run · #4 post 4 Transcrição Posts",
+   "sha256": "a94c1e0c7494bc24b25d23817e19918effa482920287fd00db31a8c09b5db115"
+  },
+  {
+   "name": "coder-3",
+   "text": "Worker 3 @coder-3 Em revisãoRota: ainda não registrada · 1 Run · #3 post 3 Transcrição Posts",
+   "sha256": "b2029f358a10921c2bfa3e77e8c70835fc15f4eca054c49365c010247258e8ea"
+  },
+  {
+   "name": "coder-2",
+   "text": "Worker 2 @coder-2 Aguardando @reviewer-1Rota: ainda não registrada · 1 Run · #2 post 2 Transcrição Posts",
+   "sha256": "852d2dd9703b0419d416d5dc1a6cb8b8b73fa0d287843da5386526e6e6855ad6"
+  },
+  {
+   "name": "coder-11",
+   "text": "Worker 9 @coder-11 Precisa de atençãoRota prevista: padrão · 0 Runs Nenhum post ainda Transcrição Posts",
+   "sha256": "12309ed4b759179478ed9d61d4aaf78ff108ea898019f421e3d30b48e145c027"
+  },
+  {
+   "name": "coder-12",
+   "text": "Worker 10 @coder-12 Não iniciadoRota prevista: padrão · 0 Runs Nenhum post ainda Transcrição Posts",
+   "sha256": "6045d7b34714659d89c3b531337e3cf75df81151c5a9a19c539008a8afded48a"
+  }
+ ]
+}

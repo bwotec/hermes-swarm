@@ -516,7 +516,7 @@ test('row anatomy: tile status dot, bold @handle, mono stamp, Plan task, ended-w
   assert.equal(amberDot.style.background, ATTENTION, 'amber dot uses attention token')
 
   // Bold @handle.
-  const handleEl = exactBox(impl1Row, /^@impl-1$/)
+  const handleEl = exactBox(impl1Row, /^Coder$/)
   assert.equal(handleEl !== null, true, '@impl-1 handle element exists')
   assert.equal(isBold(handleEl), true, '@impl-1 handle is bold')
 

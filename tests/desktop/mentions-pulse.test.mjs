@@ -102,7 +102,7 @@ test('live Mentions pulses once per pair per poll, ignores setMembers alone and 
   assert.deepEqual([edgeCount(pane, 'a', 'b'), absent(pane, '[data-mentions-pulse]'), anim.calls().length], [before + 1, true, 3])
 })
 
-test('Expand @all, Hide inactive, Replay Follow, and Colony view transitions follow live pulse rules', async () => {
+test('Expand @all, Hide retired, Replay Follow, and Colony view transitions follow live pulse rules', async () => {
   const anim = capturePulseAnimations()
   const members = [member('coordinator', { role: 'coordinator' }), member('a'), member('b'), member('silent')]
   const { env, pane } = await openMentions({ members, posts: [{ author: 'b', text: '@a init' }, { author: 'coordinator', text: '@a hi' }] })
@@ -121,11 +121,11 @@ test('Expand @all, Hide inactive, Replay Follow, and Colony view transitions fol
   assert.equal(expectedAll.every((k) => (req(pane, `[data-mentions-edge="${k}"]`).getAttribute('stroke-dasharray') ?? '').trim().length > 0), true)
 
   await click(req(pane, '[data-mentions-toggle="expand-all"]'))
-  await click(req(pane, '[data-mentions-toggle="hide-inactive"]')); anim.clear()
+  await click(req(pane, '[data-mentions-toggle="hide-retired"]')); anim.clear()
   env.backend.addPost('sw1', { author: 'a', text: '@silent wake' }); await poll(env)
   assert.deepEqual([absent(pane, '[data-mentions-edge="a->silent"]'), pulseKeys(pane), anim.calls().length], [false, ['a->silent'], 1]); anim.clear()
 
-  await click(req(pane, '[data-mentions-toggle="hide-inactive"]'))
+  await click(req(pane, '[data-mentions-toggle="hide-retired"]'))
   await click(req(pane, '[data-replay-control="back"]'))
   env.backend.addPost('sw1', { author: 'b', text: '@a during replay' }); await poll(env)
   assert.deepEqual([pulseKeys(pane), anim.calls().length], [[], 0], 'no pulse while replaying')

@@ -42,6 +42,13 @@ class TestCoordinatorAutoMemberModelsSkill(unittest.TestCase):
         self.steps = _numbered_steps(self.section)
 
     def test_step1_fits_candidate_options_up_front_when_model_map_routes_are_offered(self) -> None:
+        self.assertIn(
+            "- In `swarm_admin` (`start`, `enlist`), `option` sets the job. Honor explicit operator "
+            'routing. Fit `option` up front by name and description in `swarm_admin(action="routes")`: '
+            "prefer a matching route (`model_map`: `routes` or `auto`), else a job from `jobs` (no "
+            "route needed). Never give a Member a route meant for coordinating its own subagents.",
+            self.steps[1],
+        )
         step1 = _plain(self.steps[1])
         for phrase in (
             "`model_map`",
@@ -62,31 +69,24 @@ class TestCoordinatorAutoMemberModelsSkill(unittest.TestCase):
             self.assertIn(field, step2, f"Missing {field!r} in step 2")
 
         step3 = _plain(self.steps[3])
-        self.assertRegex(step3, r"read every warning and note before you dispatch")
-        for phrase in (
-            "`routes`",
-            "`auto`",
-            "`notes`",
-            "members are fitted to",
-            "routes",
-            "name",
-            "description",
-            "operator",
-            "never give a member a route meant for coordinating its own subagents",
-            "`option`",
-            "unchanged",
-            "`null`",
-            "without making a second `start` call",
-        ):
-            self.assertIn(phrase, step3, f"Missing {phrase!r} in step 3")
-        self.assertRegex(step3, r"omit\w*\s+`option`[^.\n]*`null`")
+        self.assertIn("resolve every warning and read every note before dispatch", step3)
+        self.assertIn("in `routes`, or `auto` when `notes` says members are fitted to routes", step3)
+        self.assertIn("use the fit from step 1. do not call `start` again.", step3)
+        dispatch = self.text.split("## Keep Waves apart\n")[1].split("\n## ")[0]
+        self.assertIn(
+            "- In `delegate_task`, copy the envelope's `option`. If `null`, omit it; with "
+            "`member_models: routes` you may instead use a configured route that fits the job. Never "
+            "claim which model ran.",
+            dispatch.splitlines(),
+        )
 
     def test_later_waves_enlist_covers_notes_and_auto_route_fitting(self) -> None:
+        waves = (COORDINATOR_SKILL.parent / "references/later-waves.md").read_text(encoding="utf-8")
         later = next(
-            (para for para in self.section.split("\n\n") if para.startswith("Later Waves:")),
+            (para for para in waves.splitlines() if para.startswith("Later Waves:")),
             "",
         )
-        self.assertTrue(later, "Missing 'Later Waves:' paragraph in Start section")
+        self.assertTrue(later, "Missing 'Later Waves:' paragraph in later-waves.md")
         plain = _plain(later)
         for phrase in (
             'action="enlist"',
@@ -98,6 +98,21 @@ class TestCoordinatorAutoMemberModelsSkill(unittest.TestCase):
             "read every warning and note",
         ):
             self.assertIn(phrase, plain, f"Missing {phrase!r} in Later Waves paragraph")
+        self.assertIn(
+            'Later Waves: before `swarm_admin(action="enlist", members=[...])`, follow the checklist '
+            "below. Give each Member a `brief` and fit its `option` as at `start`. In `routes` or when "
+            "`notes` says Members are fitted to routes, prefer a matching route over a job without one. "
+            "After `enlist`, read every warning and note in `warnings` and `notes`, resolve warnings, "
+            "then dispatch from the new envelopes as in the first Wave.",
+            later,
+        )
+        self.assertIn(
+            'Use `swarm_admin(action="routes")` to compare `routes` with `jobs` that need no route. '
+            "With `member`, look for a suggested route. Free quota is unknown. After `start` or "
+            "`enlist`, `notes` lists the jobs without a route of their own and says what they run on. "
+            "The job stays the same.",
+            waves,
+        )
 
     def test_preserves_line_budget_naming_split_post_verifier_and_4096_guidance(self) -> None:
         lines = self.text.splitlines()

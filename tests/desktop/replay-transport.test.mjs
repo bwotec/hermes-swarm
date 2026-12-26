@@ -43,42 +43,42 @@ async function openGraph(offsets) {
   return { env, pane, sw }
 }
 
-test('starts live, follows arriving posts, freezes on back/slider, and rejoins on Live', async () => {
+test('starts live, follows arriving posts, holds its post on back/slider while posts join, and rejoins on Live', async () => {
   const { env, pane, sw } = await openGraph([0, 60, 180, 300])
   assert.deepEqual(
     [ctrl(pane, 'live').getAttribute('aria-pressed'), ctrl(pane, 'forward').getAttribute('aria-disabled'), pos(pane), summary(pane)],
-    ['true', 'true', null, '4 posts in 5 min'],
+    ['true', 'true', null, '4 posts in 5 min 00 s'],
   )
 
   env.backend.addPost('sw1', { author: 'impl-1', text: '@coordinator fifth' }); sw.posts.at(-1).created_at = T + 360
   await poll(env)
-  assert.equal(summary(pane), '5 posts in 6 min')
+  assert.equal(summary(pane), '5 posts in 6 min 00 s')
 
   await click(ctrl(pane, 'back'))
   const slider = req(pane, '[data-replay-slider]')
-  const frozenLine = summary(pane)
   assert.equal(pos(pane), '4')
-  assert.match(frozenLine, /^4 of 5 · #4 at .+ \(\+5 min\)$/)
+  assert.match(summary(pane), /^4 of 5 · #4 at .+ \(\+5 min 00 s\) 2 min 00 s after #3$/)
   assert.deepEqual([ctrl(pane, 'live').getAttribute('aria-pressed'), slider.max, slider.value], ['false', '5', '4'])
 
   env.backend.addPost('sw1', { author: 'verifier', text: '@impl-1 sixth' }); sw.posts.at(-1).created_at = T + 420
   await poll(env)
-  assert.deepEqual([summary(pane), slider.max], [frozenLine, '5'])
+  assert.match(summary(pane), /^4 of 6 · #4 at .+ \(\+5 min 00 s\) 2 min 00 s after #3$/)
+  assert.deepEqual([slider.max, slider.value], ['6', '4'])
 
   await type(slider, '5')
   assert.deepEqual([pos(pane), ctrl(pane, 'live').getAttribute('aria-pressed'), absent(pane, '[data-replay-caption]')], ['5', 'false', false])
   assert.equal(req(pane, '[data-replay-caption]').getAttribute('data-seq'), '5')
-  assert.match(summary(pane), /^5 of 5 · #5 at .+ \(\+6 min\)$/)
+  assert.match(summary(pane), /^5 of 6 · #5 at .+ \(\+6 min 00 s\) 1 min 00 s after #4$/)
 
   await click(ctrl(pane, 'live'))
-  assert.deepEqual([ctrl(pane, 'live').getAttribute('aria-pressed'), pos(pane), summary(pane)], ['true', null, '6 posts in 7 min'])
+  assert.deepEqual([ctrl(pane, 'live').getAttribute('aria-pressed'), pos(pane), summary(pane)], ['true', null, '6 posts in 7 min 00 s'])
 
   env.backend.addPost('sw1', { author: 'coordinator', text: '@impl-1 seventh' }); sw.posts.at(-1).created_at = T + 480
   await poll(env)
-  assert.equal(summary(pane), '7 posts in 8 min')
+  assert.equal(summary(pane), '7 posts in 8 min 00 s')
 })
 
-test('Play steps at hold, even 1x/8x, real-time gaps, pauses/resumes, stops at N, and restarts from N', async () => {
+test('Play steps at hold, even 1x/8x, real-time gaps, pauses/resumes, stops at N, goes on with news, and restarts from N', async () => {
   const { env, pane, sw } = await openGraph([0, 6, 66, 666])
   const play = () => ctrl(pane, 'play')
   const stepCheck = async (ms, prev, next) => {
@@ -94,17 +94,18 @@ test('Play steps at hold, even 1x/8x, real-time gaps, pauses/resumes, stops at N
   await click(play())
   assert.deepEqual([env.liveTimeouts().length, accName(play())], [0, 'Play'])
   await click(play())
-  assert.deepEqual([env.liveTimeouts().length, env.liveTimeouts()[0]?.ms], [1, 1400])
+  assert.deepEqual([env.liveTimeouts().length, env.liveTimeouts()[0]?.ms], [1, 300])
 
-  await env.advance(1400); assert.equal(pos(pane), '3')
+  await env.advance(300); assert.equal(pos(pane), '3')
   await env.advance(1400)
   assert.deepEqual([pos(pane), accName(play()), ctrl(pane, 'live').getAttribute('aria-pressed'), env.liveTimeouts().length], ['4', 'Play', 'false', 0])
 
   env.backend.addPost('sw1', { author: 'impl-1', text: '@coordinator arriving at end' }); sw.posts.at(-1).created_at = T + 720
   await poll(env)
-  assert.equal(pos(pane), '4'); assert.match(summary(pane), /^4 of 4 · #4 /)
+  assert.equal(pos(pane), '4'); assert.match(summary(pane), /^4 of 5 · #4 /)
 
-  await click(play()); assert.deepEqual([pos(pane), summary(pane)], ['0', '0 of 4']); await click(play())
+  await click(play()); await stepCheck(300, '4', '5')
+  await click(play()); assert.deepEqual([pos(pane), summary(pane)], ['0', '0 of 5']); await click(play())
 
   await select(req(pane, '[data-replay-speed]'), '8')
   await click(ctrl(pane, 'start')); await click(play())

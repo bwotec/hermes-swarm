@@ -9,7 +9,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from swarm_board.core.board import SwarmBoard
+from swarm_board.core.board import MemberDispatch, SwarmBoard
 from swarm_board.core.models import (
     COORDINATOR_NAME,
     MAX_POST_BYTES,
@@ -267,22 +267,28 @@ class TestSwarmBoardCore(unittest.TestCase):
             )
         )
         self.board.kill_member(swarm.id, "impl-2")
+        for text in ("first", "second"):
+            self.board.post_message(swarm.id, MessageDraft(author=COORDINATOR_NAME, text=text))
 
+        with self.assertRaisesRegex(ValidationError, "@ghost$"):
+            self.board.post_message(
+                swarm.id, MessageDraft(author=COORDINATOR_NAME, text="@impl check #1, cc @ghost")
+            )
         res = self.board.post_message(
             swarm.id,
             MessageDraft(
                 author=COORDINATOR_NAME,
-                text="Wave 1: @impl check #1, cc @verifier and @ghost",
+                text="Wave 1: @impl check #1, cc @verifier and `@ghost`",
                 refs=(2,),
             ),
         )
-        self.assertEqual(res.message.seq, 1)
+        self.assertEqual(res.message.seq, 3)
         self.assertEqual(res.message.mentions, ("impl-1", "verifier"))
         self.assertFalse(res.message.mention_all)
         self.assertEqual(res.message.refs, (1, 2))
-        self.assertEqual(res.unknown_mentions, ("ghost",))
+        self.assertEqual(res.unknown_mentions, ())
         self.assertEqual(res.killed_mentions, ("impl-2",))
-        self.assertTrue(any("ghost" in w for w in res.warnings))
+        self.assertFalse(any("ghost" in w for w in res.warnings))
         self.assertTrue(any("impl-2" in w for w in res.warnings))
 
         # Killed member cannot post
@@ -408,7 +414,7 @@ class TestSwarmBoardCore(unittest.TestCase):
         )
         post2 = self.board.post_message(
             swarm.id,
-            MessageDraft(author=COORDINATOR_NAME, text="Post #2 @impl-1"),
+            MessageDraft(author=COORDINATOR_NAME, text="Post #2"),
         )
         rev_before = post2.rev
         before_swarm = self.board.get_swarm(swarm.id)
@@ -520,6 +526,11 @@ class TestSwarmBoardCore(unittest.TestCase):
                 query=ReadQuery(seqs=tuple(range(1, 102)), advance_cursor=False),
             )
 
+    def _continue_after(self, swarm_id: str, head_seq: int) -> None:
+        """The next post comes after `head_seq`, so it can cite any number up to that one."""
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("UPDATE swarms SET head_seq = ? WHERE id = ?", (head_seq, swarm_id))
+
     def test_post_message_seq_ref_boundaries_digits_and_fences(self) -> None:
         swarm = self.board.create_swarm(
             SwarmSpec(
@@ -529,6 +540,7 @@ class TestSwarmBoardCore(unittest.TestCase):
                 members=(MemberSpec(name="impl-1", role="worker"),),
             )
         )
+        self._continue_after(swarm.id, 123_456_789)
         cases: tuple[tuple[str, tuple[int, ...]], ...] = (
             ("Don&#39;t", ()),
             ("a/#7", ()),
@@ -567,6 +579,7 @@ class TestSwarmBoardCore(unittest.TestCase):
                 members=(MemberSpec(name="impl-1", role="worker"),),
             )
         )
+        self._continue_after(swarm.id, 39)
         res = self.board.post_message(
             swarm.id,
             MessageDraft(author=COORDINATOR_NAME, text="Don&#39;t", refs=(39,)),
@@ -655,6 +668,7 @@ class TestSwarmBoardCore(unittest.TestCase):
                 members=(MemberSpec(name="impl-1", role="worker"),),
             )
         )
+        self._continue_after(swarm.id, 8)
         res = self.board.post_message(
             swarm.id,
             MessageDraft(
@@ -681,7 +695,7 @@ class TestSwarmBoardCore(unittest.TestCase):
         assert row is not None
         self.assertEqual(row[0], "[8]")
 
-    def test_post_message_leading_retired_mention_uses_stored_recipients_for_seq_refs(self) -> None:
+    def test_post_message_leading_retired_mention_opens_the_same_fence_as_a_live_one(self) -> None:
         swarm = self.board.create_swarm(
             SwarmSpec(
                 title="Retired Mention Fence Ref Test",
@@ -694,6 +708,7 @@ class TestSwarmBoardCore(unittest.TestCase):
             )
         )
         self.board.kill_member(swarm.id, "killed-member")
+        self._continue_after(swarm.id, 8)
 
         cases: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[int, ...], str], ...] = (
             (
@@ -701,8 +716,8 @@ class TestSwarmBoardCore(unittest.TestCase):
                 "@killed-member ```js\n#7\n```\nsee #8",
                 (),
                 ("killed-member",),
-                (7,),
-                "[7]",
+                (8,),
+                "[8]",
             ),
             (
                 "retired_same_line_snippet_then_fence",
@@ -725,8 +740,8 @@ class TestSwarmBoardCore(unittest.TestCase):
                 "@killed ```js\n#7\n```\nsee #8",
                 (),
                 ("killed-member",),
-                (7,),
-                "[7]",
+                (8,),
+                "[8]",
             ),
             (
                 "live_recipient_control",
@@ -807,6 +822,7 @@ class TestCheckinRestrictedToLeadChildren(unittest.TestCase):
         recorded = self.board.record_lead_child(
             parent_session_id="lead-1", subagent_id="sa-0-a", child_session_id="child-a"
         )
+        self.board.record_member_dispatches(self.swarm.id, (MemberDispatch("impl-1", "sa-0-a"),))
         self.assertEqual(recorded, self.swarm.id)
         self.assertEqual(self.checkin("impl-1", "sa-0-a", "child-a"), "sa-0-a")
 
@@ -823,6 +839,7 @@ class TestCheckinRestrictedToLeadChildren(unittest.TestCase):
         self.board.record_lead_child(
             parent_session_id="lead-1", subagent_id="sa-0-a", child_session_id="child-a"
         )
+        self.board.record_member_dispatches(self.swarm.id, (MemberDispatch("impl-1", "sa-0-a"),))
         self.checkin("impl-1", "sa-0-a", "child-a")
         self.assertIsNone(
             self.board.record_lead_child(
@@ -835,7 +852,10 @@ class TestCheckinRestrictedToLeadChildren(unittest.TestCase):
     def test_stopped_slot_can_be_reclaimed_only_by_its_owner(self) -> None:
         for task, session in (("sa-0-a", "child-a"), ("sa-1-b", "child-b")):
             self.board.record_lead_child(
-                parent_session_id="lead-1", subagent_id=task, child_session_id=session
+                parent_session_id="lead-1",
+                subagent_id=task,
+                child_session_id=session,
+                marker=(self.swarm.id, "impl-1"),
             )
         self.checkin("impl-1", "sa-0-a", "child-a")
         self.board.finish_member_run("child-a")
@@ -844,11 +864,12 @@ class TestCheckinRestrictedToLeadChildren(unittest.TestCase):
         self.assertIn("continue", str(caught.exception))
         self.assertEqual(self.checkin("impl-1", "sa-0-a", "child-a"), "sa-0-a")
 
-    def test_record_is_idempotent_and_kept_in_the_six_existing_tables(self) -> None:
+    def test_record_is_idempotent_and_kept_in_the_existing_tables(self) -> None:
         for _ in range(2):
             self.board.record_lead_child(
                 parent_session_id="lead-1", subagent_id="sa-0-a", child_session_id="child-a"
             )
+        self.board.record_member_dispatches(self.swarm.id, (MemberDispatch("impl-1", "sa-0-a"),))
         reopened = SwarmBoard(self.db_path, clock=self.clock)
         self.assertEqual(
             reopened.checkin_member(
@@ -863,7 +884,24 @@ class TestCheckinRestrictedToLeadChildren(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
                 )
             }
-        self.assertEqual(tables, {"swarms", "members", "member_runs", "messages", "cursors", "audit_events"})
+        self.assertEqual(
+            tables,
+            {
+                "swarms",
+                "members",
+                "member_runs",
+                "messages",
+                "cursors",
+                "audit_events",
+                "thread_events",
+                "plan_keys",
+                "decisions",
+                "decision_images",
+                "read_receipts",
+                "post_keys",
+                "post_pictures",
+            },
+        )
         records = [
             e for e in self.board.list_audit_events(swarm_id=self.swarm.id) if e.action == "lead_child"
         ]
@@ -917,6 +955,7 @@ class TestCheckinRestrictedToLeadChildren(unittest.TestCase):
         self.board.record_lead_child(
             parent_session_id="lead-1", subagent_id="sa-1-b", child_session_id="child-b"
         )
+        self.board.record_member_dispatches(self.swarm.id, (MemberDispatch("impl-1", "sa-1-b"),))
         before = self.dump()
         self.board.record_member_child(
             parent_session_id="child-a",

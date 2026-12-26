@@ -41,7 +41,7 @@ class TestCliCloseRace(CliCase):
 
     def _race(self, lead: str, *, cli_first: bool) -> tuple[str, int, Any, Any]:
         call = partial(self._ctx().call_as_lead, "swarm_admin", session_id=lead, conversation_id=lead)
-        st = call({"action": "start", "title": lead, "members": [{"name": "w1"}]})
+        st = call({"action": "start", "title": lead, "members": [{"name": "ww1"}]})
         self.assertTrue(st["ok"], st)
         sid, rev = str(st["swarm_id"]), int(st["rev"])
         fns = (partial(self.cli, "close", sid, "--yes"), partial(call, {"action": "close"}))
@@ -63,10 +63,10 @@ class TestCliCloseRace(CliCase):
                 first_in_tx.set()
                 release.wait(5.0)
 
-            def write_transaction(self, fn: Callable[[sqlite3.Connection], T]) -> T:
+            def write_transaction(self, fn: Callable[[sqlite3.Connection], T], *, tell: bool = True) -> T:
                 if getattr(local, "role", None) == "second":
                     second_entered.set()
-                return super().write_transaction(fn)
+                return super().write_transaction(fn, tell=tell)
 
         def _run(role: str, fn: Callable[[], Any]) -> None:
             local.role = role

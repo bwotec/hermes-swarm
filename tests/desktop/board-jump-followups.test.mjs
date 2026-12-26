@@ -19,6 +19,7 @@ import {
   settle,
   setup,
   textOf,
+  readMarkKey,
 } from './harness.mjs'
 import {
   READ_MARK_DELAY_MS,
@@ -35,7 +36,7 @@ import {
 
 const SWARM_ID = 'sw-356'
 const SWARM_TITLE = 'Near-fit thread'
-const MARK_KEY = `readMark.${SWARM_ID}`
+const MARK_KEY = readMarkKey(SWARM_ID)
 
 const ROSTER = [
   member('coordinator', { role: 'coordinator' }),
@@ -71,7 +72,7 @@ async function teardown() {
 afterEach(teardown)
 
 const bottomOf = (feed) => Math.max(0, feed.scrollHeight - feed.clientHeight)
-const realGapOf = (feed) => feed.scrollHeight - feed.scrollTop - feed.clientHeight
+const realGapOf = (feed) => feed.scrollTop
 const markOf = (env) => env.ctx.storage.get(MARK_KEY, null)
 const rectsOverlap = (a, b) => a.top < b.bottom && b.top < a.bottom
 
@@ -437,9 +438,9 @@ async function wheelTo(feed, targetTop, deltaY) {
   })
 }
 
-// Copied pattern from seq-jump-hold.test.mjs:180-186.
+// Copied pattern from seq-jump-hold.test.mjs:180-186. Of 230 posts the pane loads #31 on, so with mark 30 no new post is missing.
 async function citeWithHeldPage(pane, env, fromSeq = 230, toSeq = 3) {
-  env.ctx.storage.set(MARK_KEY, 1)
+  env.ctx.storage.set(MARK_KEY, 30)
   const ctrl = holdMessages(env)
   await click(req(pane, `[data-seq="${fromSeq}"] [data-seq-ref="${toSeq}"]`))
   ctrl.hold = false
@@ -464,8 +465,8 @@ test('Path 1 (resize): near-fit #1 -> #7 jump + #8 + pointerdown on #7 + grow cl
     await scrollFeed(pane, feed.scrollTop) // consume deferred scroll at clamped dock offset 33
     assert.deepEqual(
       { clientHeight: feed.clientHeight, scrollTop: feed.scrollTop, barAbsent: absent(pane, '[data-board-resume-bar]') },
-      { clientHeight: 527, scrollTop: 33, barAbsent: false },
-      'precondition: jump mounts 43 px bar and moves scrollTop to 33 to keep #7 visible',
+      { clientHeight: 527, scrollTop: 0, barAbsent: false },
+      'precondition: jump mounts 43 px bar at scrollTop=0 with #7 at the top visible',
     )
 
     await arrive(env, 1)
@@ -479,7 +480,7 @@ test('Path 1 (resize): near-fit #1 -> #7 jump + #8 + pointerdown on #7 + grow cl
         pillAbsent: absent(pane, '[data-jump-latest]'),
         mark: markOf(env),
       },
-      { scrollTop: 33, realGap: 70, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
+      { scrollTop: 70, realGap: 70, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
       'precondition: after #8 arrival, pointerdown on #7 without scroll, and dwell, hold and count persist',
     )
 
@@ -524,8 +525,8 @@ test('Path 1 (resize): Overview Stall link to newest post + #8 + pointerdown + g
     await scrollFeed(pane, feed.scrollTop)
     assert.deepEqual(
       { clientHeight: feed.clientHeight, scrollTop: feed.scrollTop, focused: req(pane, '[data-seq="7"]').getAttribute('data-focused') },
-      { clientHeight: 527, scrollTop: 33, focused: 'true' },
-      'precondition: Overview Stall link lands on #7 with docked bar at scrollTop=33',
+      { clientHeight: 527, scrollTop: 0, focused: 'true' },
+      'precondition: Overview Stall link lands on #7 with docked bar at scrollTop=0',
     )
 
     await arrive(env, 1)
@@ -572,7 +573,7 @@ test('Path 1 (resize): -10 wheel away after #1 -> #7 jump + #8 before grow clamp
     await scrollFeed(pane, feed.scrollTop)
     await arrive(env, 1)
 
-    await wheelTo(feed, feed.scrollTop - 10, -10)
+    await wheelTo(feed, feed.scrollTop + 10, 10)
     await env.advance(READ_MARK_DELAY_MS)
     assert.deepEqual(
       {
@@ -582,8 +583,8 @@ test('Path 1 (resize): -10 wheel away after #1 -> #7 jump + #8 before grow clamp
         pillAbsent: absent(pane, '[data-jump-latest]'),
         mark: markOf(env),
       },
-      { scrollTop: 23, realGap: 80, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
-      'precondition: -10 wheel away moves scrollTop 33 -> 23 while staying held at mark 1',
+      { scrollTop: 80, realGap: 80, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
+      'precondition: +10 wheel away moves scrollTop 70 -> 80 while staying held at mark 1',
     )
 
     flex.setWrapHeight(700)
@@ -642,8 +643,8 @@ test('Path 1 (resize): width-only resize clamp keeps mark 1, Resume · 1 new, an
         pillAbsent: absent(pane, '[data-jump-latest]'),
         mark: markOf(env),
       },
-      { clientWidth: 360, clientHeight: 549, scrollTop: 43, realGap: 80, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
-      'precondition: narrow width leaves scrollTop=43 and realGap=80 with hold active',
+      { clientWidth: 360, clientHeight: 549, scrollTop: 80, realGap: 80, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
+      'precondition: narrow width leaves scrollTop=80 and realGap=80 with hold active',
     )
 
     // Widening alone unwraps lines (8 * 50 + 32 = 432 <= 549), clamping scrollTop 43 -> 0 with clientHeight unchanged.
@@ -704,17 +705,17 @@ test('Path 1 (resize control): shrink resize keeps mark 1 and Resume · 1 new, a
       },
       {
         clientHeight: 447,
-        scrollTop: 33,
-        realGap: 150,
+        scrollTop: 70,
+        realGap: 70,
         resumeText: 'Resume · 1 new',
-        pillText: 'Latest · 1 new',
+        pillText: '',
         mark: 1,
       },
-      'shrink resize keeps mark 1 and Resume · 1 new (and shows Latest · 1 new once gap > 80)',
+      'shrink resize keeps mark 1 and Resume · 1 new while the reader stays within 80 px of the newest edge',
     )
 
     // A genuine wheel return after the shrink still releases hold cleanly.
-    await wheelTo(feed, bottomOf(feed), 200)
+    await wheelTo(feed, 0, 200)
     await env.advance(READ_MARK_DELAY_MS)
     assert.deepEqual(
       { barAbsent: absent(pane, '[data-board-resume-bar]'), pillAbsent: absent(pane, '[data-jump-latest]'), mark: markOf(env) },
@@ -726,7 +727,7 @@ test('Path 1 (resize control): shrink resize keeps mark 1 and Resume · 1 new, a
   }
 })
 
-test('Path 1 (controls): wheel, touchmove, and pointer drag release to mark 8 with bar gone and count cleared; End key does not', async (t) => {
+test('Path 1 (controls): wheel, touchmove, pointer drag and the Home key release to mark 8 with bar gone and count cleared', async (t) => {
   const openNearFitWithArrival = async () => {
     const posts = makeThreadPosts(7, (seq) => (seq === 1 ? { author: 'coordinator', text: 'see #7' } : null))
     const opened = await openThread({ posts })
@@ -743,9 +744,9 @@ test('Path 1 (controls): wheel, touchmove, and pointer drag release to mark 8 wi
   }
 
   for (const [label, returnToEnd] of [
-    ['wheel return to end', async ({ feed }) => wheelTo(feed, bottomOf(feed), 120)],
-    ['touchmove return to end', async ({ pane, feed }) => readerScrollFeed(pane, bottomOf(feed), 'touchmove')],
-    ['pointer drag return to end', async ({ pane, feed }) => readerScrollFeed(pane, bottomOf(feed), 'pointerdown')],
+    ['wheel return to end', async ({ feed }) => wheelTo(feed, 0, 120)],
+    ['touchmove return to end', async ({ pane, feed }) => readerScrollFeed(pane, 0, 'touchmove')],
+    ['pointer drag return to end', async ({ pane, feed }) => readerScrollFeed(pane, 0, 'pointerdown')],
   ]) {
     await t.test(label, async () => {
       const ctx = await openNearFitWithArrival()
@@ -780,13 +781,13 @@ test('Path 1 (controls): wheel, touchmove, and pointer drag release to mark 8 wi
     })
   }
 
-  await t.test('End key does not release hold', async () => {
+  await t.test('Home key releases hold', async () => {
     const ctx = await openNearFitWithArrival()
     try {
       await act(async () => {
-        ctx.feed.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+        ctx.feed.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
       })
-      await scrollFeed(ctx.pane, bottomOf(ctx.feed))
+      await scrollFeed(ctx.pane, 0)
       await ctx.env.advance(2 * READ_MARK_DELAY_MS)
       assert.deepEqual(
         {
@@ -795,8 +796,8 @@ test('Path 1 (controls): wheel, touchmove, and pointer drag release to mark 8 wi
           pillAbsent: absent(ctx.pane, '[data-jump-latest]'),
           mark: markOf(ctx.env),
         },
-        { barAbsent: false, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
-        'End key keeps mark 1, Resume · 1 new, and Latest absent',
+        { barAbsent: true, resumeText: '', pillAbsent: true, mark: 8 },
+        'a scroll of the keyboard to the newest post releases like any other',
       )
     } finally {
       ctx.siv.restore()
@@ -889,7 +890,7 @@ test('Path 2 (late folds): 4 five-line posts + short #5 see #4 keeps #4 and its 
 })
 
 test('Path 2 (controls): already visible target moves 0 px, tall target keeps its top, and reader wheel after landing is not pulled back', async (t) => {
-  await t.test('already visible target moves by 0 px when late folds settle', async () => {
+  await t.test('already visible target keeps its offset when a row above it folds late', async () => {
     const getOnResize = installResizeObserverSpy()
     const posts = makeThreadPosts(7, (seq) =>
       seq === 5 || seq === 6
@@ -935,8 +936,8 @@ test('Path 2 (controls): already visible target moves 0 px, tall target keeps it
           topDelta: targetRect.top - feedRect.top - targetTopBefore,
           fullyVisible: targetRect.top >= feedRect.top && targetRect.bottom <= feedRect.bottom,
         },
-        { foldButtons: 2, scrollDelta: 0, topDelta: 0, fullyVisible: true },
-        'already visible target #5 moves by 0 px when late folds settle',
+        { foldButtons: 2, scrollDelta: 7, topDelta: 0, fullyVisible: true },
+        'the feed takes the 7 px fold change of the row above, and target #5 does not move',
       )
     } finally {
       siv.restore()
@@ -1026,11 +1027,11 @@ test('Path 2 (controls): already visible target moves 0 px, tall target keeps it
       const prevSize = { width: feed.clientWidth, height: feed.clientHeight }
       await click(req(pane, '[data-seq="5"] [data-seq-ref="4"]'))
       await scrollFeed(pane, feed.scrollTop)
-      assert.equal(feed.scrollTop, 43, 'precondition: jump settled at scrollTop=43 before reader wheel')
+      assert.equal(feed.scrollTop, 0, 'precondition: jump settled at scrollTop=0 before reader wheel')
 
-      // Reader wheels up away from #4 (still held, realGap=113 > 24) before ResizeObserver delivers folds.
-      await wheelTo(feed, 10, -33)
-      assert.equal(feed.scrollTop, 10, 'precondition: reader wheeled to scrollTop=10')
+      // Reader wheels down away from #4 (still held, gap > 24) before ResizeObserver delivers folds.
+      await wheelTo(feed, 33, 33)
+      assert.equal(feed.scrollTop, 33, 'precondition: reader wheeled to scrollTop=33')
 
       await settleResizePasses(feed, getOnResize, prevSize)
       await env.tick()
@@ -1042,7 +1043,7 @@ test('Path 2 (controls): already visible target moves 0 px, tall target keeps it
           scrollTop: feed.scrollTop,
           barAbsent: absent(pane, '[data-board-resume-bar]'),
         },
-        { foldButtons: 4, scrollTop: 10, barAbsent: false },
+        { foldButtons: 4, scrollTop: 33, barAbsent: false },
         'late folds never pull back a reader who already wheeled after landing',
       )
     } finally {
@@ -1063,7 +1064,7 @@ test('Path 3 (pending): #230 -> #3 from bottom keeps one way back with arrival c
       const { env, pane, feed } = await openThread({
         posts: posts230,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 35, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
       assert.equal(realGapOf(feed), 0, 'precondition: starts at bottom with Follow on')
 
@@ -1093,8 +1094,8 @@ test('Path 3 (pending): #230 -> #3 from bottom keeps one way back with arrival c
           pillAbsent: absent(pane, '[data-jump-latest]'),
           mark: markOf(env),
         },
-        { wayBackCount: 1, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 1 },
-        'arrival during pending wait increments count on the single visible way back while mark stays 1',
+        { wayBackCount: 1, resumeText: 'Resume · 1 new', pillAbsent: true, mark: 30 },
+        'arrival during pending wait increments count on the single visible way back while mark stays 30',
       )
 
       await click(req(pane, '[data-board-resume]'))
@@ -1136,7 +1137,7 @@ test('Path 3 (pending): #230 -> #3 from bottom keeps one way back with arrival c
       const { env, pane, feed } = await openThread({
         posts: posts230,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
       const ctrl = await citeWithHeldPage(pane, env, 230, 3)
       assert.deepEqual(
@@ -1186,11 +1187,11 @@ test('Path 3 (pending): starting 40-79 px from end keeps way back with zero osci
   const { env, pane, feed } = await openThread({
     posts,
     flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-    savedMark: 1,
+    savedMark: 30,
   })
 
   // Position 60 px from the end (inside 40-79 px: <= 80 before bar mounts, > 80 once 43 px bar mounts).
-  await scrollFeed(pane, bottomOf(feed) - 60)
+  await scrollFeed(pane, 60)
   assert.deepEqual(
     { realGap: realGapOf(feed), pillAbsent: absent(pane, '[data-jump-latest]'), barAbsent: absent(pane, '[data-board-resume-bar]') },
     { realGap: 60, pillAbsent: true, barAbsent: true },
@@ -1257,9 +1258,9 @@ test('Path 3 (controls): starting away from end aligns with board-latest.test.mj
       const { env, pane, feed } = await openThread({
         posts,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
-      await scrollFeed(pane, bottomOf(feed) - 2000)
+      await scrollFeed(pane, 2000)
       assert.deepEqual(
         { pillAbsent: absent(pane, '[data-jump-latest]'), barAbsent: absent(pane, '[data-board-resume-bar]') },
         { pillAbsent: false, barAbsent: true },
@@ -1307,7 +1308,7 @@ test('Path 3 (controls): starting away from end aligns with board-latest.test.mj
       const { env, pane, feed } = await openThread({
         posts,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
 
       // First jump #230 -> #140 (loaded, > 80 px away): both controls shown; focus Resume.
@@ -1351,14 +1352,14 @@ test('Path 3 (controls): starting away from end aligns with board-latest.test.mj
       const { env, pane } = await openThread({
         posts,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
       const ctrl = await citeWithHeldPage(pane, env, 230, 3)
       await ctrl.rejectAll(httpErr(503, 'db_unavailable', 'down'))
       assertNotice(pane, 'Could not load post #3.', 'Retry', 'failed page shows notice and Retry')
 
       await env.advance(2 * READ_MARK_DELAY_MS)
-      assert.equal(markOf(env), 1, 'failed page leaves mark held at 1')
+      assert.equal(markOf(env), 30, 'failed page leaves mark held at 30')
 
       await click(req(pane, '[data-board-jump-notice] [data-board-jump-action]'))
       assertLanded(pane, 3, 'Retry after failed page lands on #3')
@@ -1374,13 +1375,13 @@ test('Path 3 (controls): starting away from end aligns with board-latest.test.mj
       const { env, pane } = await openThread({
         posts,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
       await click(req(pane, '[data-seq="5250"] [data-seq-ref="10"]'))
       assertNotice(pane, 'Stopped after 5000 earlier posts without reaching #10.', 'Retry', 'budget page shows notice and Retry')
 
       await env.advance(2 * READ_MARK_DELAY_MS)
-      assert.equal(markOf(env), 1, 'budget stop leaves mark held at 1')
+      assert.equal(markOf(env), 30, 'budget stop leaves mark held at 30')
 
       await click(req(pane, '[data-board-jump-notice] [data-board-jump-action]'))
       assertLanded(pane, 10, 'Retry after budget stop lands on #10')
@@ -1488,7 +1489,7 @@ test('Requests: with fake SDK settled, all three paths add zero extra env.calls 
       const { env, pane } = await openThread({
         posts,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
       const callsBeforeJump = env.calls.length
       const rpcBeforeJump = env.fake.requests.length
@@ -1523,9 +1524,9 @@ test('Requests: with fake SDK settled, all three paths add zero extra env.calls 
       const { env, pane, feed } = await openThread({
         posts,
         flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 100, fast: true },
-        savedMark: 1,
+        savedMark: 30,
       })
-      await scrollFeed(pane, bottomOf(feed) - 2000)
+      await scrollFeed(pane, 2000)
 
       const callsBeforeJump = env.calls.length
       const rpcBeforeJump = env.fake.requests.length
@@ -1568,7 +1569,7 @@ test('Path 3 (pending promotion): second citation #230 -> #226 -> #3 at 81 -> 38
   const { env, pane, feed } = await openThread({
     posts,
     flexLayout: { wrapHeight: 464, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 60, fast: true },
-    savedMark: 1,
+    savedMark: 30,
   })
   const siv = installCenterScrollIntoView()
   try {
@@ -1589,14 +1590,14 @@ test('Path 3 (pending promotion): second citation #230 -> #226 -> #3 at 81 -> 38
       },
       {
         clientHeight: 421,
-        realGap: 81,
-        gapWithoutBar: 38,
+        realGap: 38,
+        gapWithoutBar: -5,
         post226Visible: true,
-        pillAbsent: false,
+        pillAbsent: true,
         barAbsent: false,
-        mark: 1,
+        mark: 30,
       },
-      'precondition: #230 -> #226 leaves #226 visible at gap 81 px (38 px without bar) with both Latest and Resume shown',
+      'precondition: #230 -> #226 leaves #226 visible at gap 38 px with docked Resume and Latest hidden',
     )
 
     const focusedStateOf = () => {
@@ -1632,11 +1633,11 @@ test('Path 3 (pending promotion): second citation #230 -> #226 -> #3 at 81 -> 38
       {
         hasWayBack: true,
         barAbsent: false,
-        barMounts: 1,
+        barMounts: 0,
         stoleFocus: false,
         activeRef: '3',
       },
-      'immediately after #226 -> #3 click, one-way promotion mounts Resume once without stealing focus',
+      'immediately after #226 -> #3 click, docked Resume stays mounted without transitions or stealing focus',
     )
     const unmountsAfterPromotion = afterClick.barUnmounts
 
@@ -1655,12 +1656,12 @@ test('Path 3 (pending promotion): second citation #230 -> #226 -> #3 at 81 -> 38
       {
         hasWayBack: true,
         barAbsent: false,
-        barMounts: 1,
+        barMounts: 0,
         extraBarUnmounts: 0,
         stoleFocus: false,
-        mark: 1,
+        mark: 30,
       },
-      'after poll during wait, at least one control remains, Resume stays mounted once without stealing focus, and mark stays 1',
+      'after poll during wait, at least one control remains, Resume stays mounted once without stealing focus, and mark stays 30',
     )
 
     await env.advance(READ_MARK_DELAY_MS)
@@ -1678,12 +1679,12 @@ test('Path 3 (pending promotion): second citation #230 -> #226 -> #3 at 81 -> 38
       {
         hasWayBack: true,
         barAbsent: false,
-        barMounts: 1,
+        barMounts: 0,
         extraBarUnmounts: 0,
         stoleFocus: false,
-        mark: 1,
+        mark: 30,
       },
-      'after dwell during wait, at least one control remains, Resume stays mounted once without stealing focus, and mark stays 1',
+      'after dwell during wait, at least one control remains, Resume stays mounted once without stealing focus, and mark stays 30',
     )
     transitions.stop()
 
@@ -1728,10 +1729,10 @@ test('Path 3 (pending promotion): starting with Latest floating then scrolling w
   const { env, pane, feed } = await openThread({
     posts,
     flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 60, fast: true },
-    savedMark: 1,
+    savedMark: 30,
   })
 
-  await wheelTo(feed, bottomOf(feed) - 130, -130)
+  await wheelTo(feed, 130, -130)
   const feedRect = feed.getBoundingClientRect()
   const post226Rect = req(pane, '[data-seq="226"]').getBoundingClientRect()
   assert.deepEqual(
@@ -1765,7 +1766,7 @@ test('Path 3 (pending promotion): starting with Latest floating then scrolling w
   }
 
   const transitions = watchControlTransitions(pane)
-  await wheelTo(feed, bottomOf(feed) - 60, 70)
+  await wheelTo(feed, 60, 70)
   const afterScroll = transitions.snapshot()
   assert.deepEqual(
     {
@@ -1790,8 +1791,8 @@ test('Path 3 (pending promotion): starting with Latest floating then scrolling w
       stoleFocus: controlStoleFocus(),
       mark: markOf(env),
     },
-    { hasWayBack: true, barAbsent: false, barMounts: 1, barUnmounts: 0, stoleFocus: false, mark: 1 },
-    'after poll during wait, promoted Resume stays available and mark stays 1',
+    { hasWayBack: true, barAbsent: false, barMounts: 1, barUnmounts: 0, stoleFocus: false, mark: 30 },
+    'after poll during wait, promoted Resume stays available and mark stays 30',
   )
 
   await env.advance(READ_MARK_DELAY_MS)
@@ -1805,8 +1806,8 @@ test('Path 3 (pending promotion): starting with Latest floating then scrolling w
       stoleFocus: controlStoleFocus(),
       mark: markOf(env),
     },
-    { hasWayBack: true, barAbsent: false, barMounts: 1, barUnmounts: 0, stoleFocus: false, mark: 1 },
-    'after dwell during wait, promoted Resume stays available and mark stays 1',
+    { hasWayBack: true, barAbsent: false, barMounts: 1, barUnmounts: 0, stoleFocus: false, mark: 30 },
+    'after dwell during wait, promoted Resume stays available and mark stays 30',
   )
   transitions.stop()
 
@@ -1848,10 +1849,10 @@ test('Path 3 (pending promotion): no oscillation (barMounts: 1, barUnmounts: 0) 
   const { env, pane, feed } = await openThread({
     posts,
     flexLayout: { wrapHeight: 300, clientWidth: 380, dockedBarHeight: 43, pillHeight: 28, postHeight: 60, fast: true },
-    savedMark: 1,
+    savedMark: 30,
   })
 
-  await wheelTo(feed, bottomOf(feed) - 130, -130)
+  await wheelTo(feed, 130, -130)
   assert.deepEqual(
     { realGap: realGapOf(feed), pillAbsent: absent(pane, '[data-jump-latest]'), barAbsent: absent(pane, '[data-board-resume-bar]') },
     { realGap: 130, pillAbsent: false, barAbsent: true },
@@ -1880,7 +1881,7 @@ test('Path 3 (pending promotion): no oscillation (barMounts: 1, barUnmounts: 0) 
   const callsBeforePromote = env.calls.length
   const rpcBeforePromote = env.fake.requests.length
 
-  await wheelTo(feed, bottomOf(feed) - 60, 70)
+  await wheelTo(feed, 60, 70)
   const afterPromote = transitions.snapshot()
   assert.deepEqual(
     {
@@ -1903,7 +1904,7 @@ test('Path 3 (pending promotion): no oscillation (barMounts: 1, barUnmounts: 0) 
     })
     // Cross the 80 px Latest threshold in both directions while staying outside the 24 px release zone:
     // Latest may mount or unmount, while promoted Resume must stay mounted without oscillating.
-    const nextTop = pass === 6 ? bottomOf(feed) - 53 : pass === 8 ? bottomOf(feed) - 103 : feed.scrollTop
+    const nextTop = pass === 6 ? 53 : pass === 8 ? 103 : feed.scrollTop
     await scrollFeed(pane, nextTop)
     if (pass === 5 || pass === 10) {
       await env.tick()

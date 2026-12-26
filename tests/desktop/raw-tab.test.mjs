@@ -100,16 +100,16 @@ async function openRaw(options = {}) {
   return { env, pane }
 }
 
-test('the last tab in the strip is labeled Raw in English and JSON in pt-BR, keeping id history', async () => {
+test('the last tab in the strip is labeled Raw in both languages, keeping id history', async () => {
   for (const [language, expectedLabels] of [
-    ['en', ['Overview', 'Board', 'Members', 'Graph', 'Raw']],
-    ['pt-BR', ['Visão geral', 'Board', 'Membros', 'Grafo', 'JSON']],
+    ['en', ['Overview', 'Board', 'Decisions', 'Members', 'Graph', 'Raw']],
+    ['pt-BR', ['Visão geral', 'Board', 'Decisões', 'Membros', 'Grafo', 'Raw']],
   ]) {
     const { pane } = await openSwarm({ language })
     const tabs = [...pane.querySelectorAll('[role="tab"]')]
     const ids = tabs.map((tab) => tab.getAttribute('data-tab'))
     const labels = tabs.map((tab) => textOf(tab.querySelector('[data-tab-label]') ?? tab))
-    assert.deepEqual(ids, ['overview', 'board', 'members', 'graph', 'history'], `${language}: tab ids`)
+    assert.deepEqual(ids, ['overview', 'board', 'decisions', 'members', 'graph', 'history'], `${language}: tab ids`)
     assert.deepEqual(labels, expectedLabels, `${language}: tab labels`)
     const lastTab = tabs.at(-1)
     assert.equal(lastTab.getAttribute('data-tab'), 'history', `${language}: last tab id stays history`)
@@ -278,28 +278,31 @@ test('swarm.json segment renders read-only wrapping pre, exact Copy JSON, UTF-8 
     audit: [],
   }
   for (const [language, copyLabel, linePlural] of [
-    ['en', 'Copy JSON', 'lines'],
-    ['pt-BR', 'Copiar JSON', 'linhas'],
+    ['en', 'Copy JSON (private)', 'lines'],
+    ['pt-BR', 'Copiar JSON (privado)', 'linhas'],
   ]) {
     const { env, pane } = await openRaw({ language, swarm: utf8Swarm })
     const jsonBtn = pane.querySelector('[data-raw-segment="json"]')
     assert.equal(jsonBtn !== null, true, `${language}: swarm.json segment exists`)
     await click(jsonBtn)
 
-    const pre = pane.querySelector('[data-raw-json]')
-    assert.equal(pre !== null, true, `${language}: pre[data-raw-json] rendered`)
-    assert.equal(pre.tagName, 'PRE')
+    const pres = [...pane.querySelectorAll('[data-raw-json]')]
+    assert.equal(pres.length, 3, `${language}: one pre[data-raw-json] for each section`)
     assert.equal(pane.querySelectorAll('textarea, input').length, 0, `${language}: read-only (no inputs)`)
-    assert.equal(pre.style.whiteSpace, 'pre-wrap', `${language}: wraps preserving whitespace`)
-    assert.equal(pre.style.overflowWrap, 'anywhere', `${language}: breaks long lines`)
+    for (const pre of pres) {
+      assert.equal(pre.tagName, 'PRE')
+      assert.equal(pre.style.whiteSpace, 'pre-wrap', `${language}: wraps preserving whitespace`)
+      assert.equal(pre.style.overflowWrap, 'anywhere', `${language}: breaks long lines`)
+    }
 
-    const text = pre.textContent
-    assert.deepEqual(JSON.parse(text), env.backend.handle('/swarms/sw1/raw'), `${language}: full raw export`)
+    const whole = env.backend.handle('/swarms/sw1/raw')
+    assert.deepEqual(Object.assign({}, ...pres.map((pre) => JSON.parse(pre.textContent))), whole, `${language}: full raw export`)
+    const text = JSON.stringify(whole, null, 2)
 
     // Exact string equality on clipboard.
     await click(button(pane, copyLabel))
     assert.equal(env.fake.clipboard.length, 1, `${language}: copied once`)
-    assert.equal(env.fake.clipboard[0], text, `${language}: clipboard text strictly equals pre.textContent`)
+    assert.equal(env.fake.clipboard[0], text, `${language}: clipboard text is the whole export, indented`)
 
     // Meta shows UTF-8 byte size (NOT string .length) and exact \n-split line count.
     const meta = pane.querySelector('[data-raw-meta]')

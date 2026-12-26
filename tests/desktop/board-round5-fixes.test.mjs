@@ -69,14 +69,15 @@ test('Show more on a 25-line latest post turns Follow off so an unchanged poll k
 
   assert.equal(foldedState(pane, 5), 'true', '25-line latest post #5 starts folded')
   const topBefore = offsetInFeed(pane, 5)
-  assert.equal(topBefore, 160, 'folded #5 sits at 160 px from the top of the feed')
+  assert.equal(topBefore, 0, 'folded #5 sits at the top of the newest-first feed')
   const scrollTopBefore = feed.scrollTop
 
   await click(requireEl(pane, '[data-seq="5"] [data-post-fold="more"]'))
 
   assert.equal(foldedState(pane, 5), null, 'post #5 unfolds after Show more')
   assert.equal(followChecked(pane), 'false', 'Show more turns Follow off')
-  assert.equal(absent(pane, '[data-jump-latest]'), false, 'Jump to latest appears when Follow turns off')
+  assert.equal(absent(pane, '[data-jump-latest]'), true, 'Jump to latest stays hidden at the newest edge')
+  assert.equal(absent(pane, '[data-board-resume]'), false, 'docked Resume shows with Follow off')
   const topAfterExpand = offsetInFeed(pane, 5)
   assert.ok(
     Math.abs(topAfterExpand - topBefore) <= 1,
@@ -92,7 +93,8 @@ test('Show more on a 25-line latest post turns Follow off so an unchanged poll k
   )
   assert.equal(feed.scrollTop, scrollTopBefore, 'feed.scrollTop does not move on an unchanged poll')
   assert.equal(followChecked(pane), 'false', 'Follow stays off after unchanged poll')
-  assert.equal(absent(pane, '[data-jump-latest]'), false, 'Jump to latest stays shown after unchanged poll')
+  assert.equal(absent(pane, '[data-jump-latest]'), true, 'Jump to latest stays hidden at the newest edge')
+  assert.equal(absent(pane, '[data-board-resume]'), false, 'docked Resume stays shown after unchanged poll')
 })
 
 test('Show more on a 25-line latest post keeps the feed still when a new post arrives on the next poll', async () => {
@@ -102,7 +104,7 @@ test('Show more on a 25-line latest post keeps the feed still when a new post ar
   assert.equal(absent(pane, '[data-jump-latest]'), true, 'Follow starts on with Jump to latest hidden')
   assert.equal(foldedState(pane, 5), 'true', '25-line latest post #5 starts folded')
   const topBefore = offsetInFeed(pane, 5)
-  assert.equal(topBefore, 160, 'folded #5 sits at 160 px from the top of the feed')
+  assert.equal(topBefore, 0, 'folded #5 sits at the top of the newest-first feed')
   const scrollTopBefore = feed.scrollTop
 
   await click(requireEl(pane, '[data-seq="5"] [data-post-fold="more"]'))
@@ -117,11 +119,11 @@ test('Show more on a 25-line latest post keeps the feed still when a new post ar
     Math.abs(topAfterArrival - topBefore) <= 1,
     `expected #5 top within 1 px of ${topBefore} after new post arrives, got ${topAfterArrival}`,
   )
-  assert.equal(feed.scrollTop, scrollTopBefore, 'feed.scrollTop does not move when a new post arrives')
+  assert.equal(feed.scrollTop, scrollTopBefore + 80, 'scrollTop moves by the new post inserted above')
 
   await click(requireEl(pane, '[data-board-filter-toggle]'))
   assert.equal(followChecked(pane), 'false', 'Follow switch reads false after Show more and new post')
-  assert.equal(absent(pane, '[data-jump-latest]'), false, 'Jump to latest is shown')
+  assert.equal(absent(pane, '[data-board-resume]'), false, 'docked Resume is shown')
 })
 
 test('Show more on an earlier long post turns Follow off and Show less does not turn Follow back on', async () => {
@@ -141,7 +143,8 @@ test('Show more on an earlier long post turns Follow off and Show less does not 
 
   assert.equal(foldedState(pane, 4), null, 'post #4 unfolds after Show more')
   assert.equal(followChecked(pane), 'false', 'Show more on earlier long post turns Follow off')
-  assert.equal(absent(pane, '[data-jump-latest]'), false, 'Jump to latest appears after Show more')
+  assert.equal(absent(pane, '[data-jump-latest]'), true, 'Jump to latest stays hidden at the newest edge')
+  assert.equal(absent(pane, '[data-board-resume]'), false, 'docked Resume shows after Show more')
 
   await env.tick()
 

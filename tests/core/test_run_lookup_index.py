@@ -122,12 +122,12 @@ class TestRunLookupIndexFreshAndSemantics(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmpdir.cleanup()
 
-    def test_fresh_creation_sets_v3_and_creates_non_unique_run_lookup_index(self) -> None:
+    def test_fresh_creation_sets_v9_and_creates_non_unique_run_lookup_index(self) -> None:
         self.board.db.ensure_initialized()
 
         health = self.board.inspect_health()
-        self.assertEqual(SCHEMA_VERSION, 3)
-        self.assertEqual(health.user_version, 3)
+        self.assertEqual(SCHEMA_VERSION, 10)
+        self.assertEqual(health.user_version, 10)
         self.assertEqual(health.user_version, SCHEMA_VERSION)
 
         def _inspect(conn: sqlite3.Connection) -> tuple[dict[str, int], tuple[str, ...]]:
@@ -249,7 +249,7 @@ class TestRunLookupIndexProbeAndMigration(unittest.TestCase):
         finally:
             raw_check.close()
 
-        # Normal read initializes/upgrades v2 -> v3 in place while preserving rows and ids.
+        # Normal read initializes/upgrades v2 -> v8 in place while preserving rows and ids.
         upgrade_policy: list[Path] = []
         upgraded_db = SwarmDB(db_path, journal_policy=upgrade_policy.append)
 
@@ -272,7 +272,7 @@ class TestRunLookupIndexProbeAndMigration(unittest.TestCase):
 
         rows_after, indexes_after, columns_after = upgraded_db.read(_read_rows_and_indexes)
         self.assertEqual(upgrade_policy, [db_path])
-        self.assertEqual(upgraded_db.inspect_health().user_version, 3)
+        self.assertEqual(upgraded_db.inspect_health().user_version, 10)
         self.assertEqual(
             rows_after,
             [(21, "impl-1", "del-21", "fast"), (22, "impl-1", None, "deep")],
@@ -294,11 +294,11 @@ class TestRunLookupIndexProbeAndMigration(unittest.TestCase):
             watcher.close()
         self.assertEqual((probe_policy_after, dv_after), ([], dv_before))
 
-    def test_future_v4_refused_by_probe_ensure_and_read(self) -> None:
-        v4_path = self.root / "future-v4.db"
+    def test_future_v8_refused_by_probe_ensure_and_read(self) -> None:
+        v4_path = self.root / "future-v8.db"
         conn = sqlite3.connect(str(v4_path), isolation_level=None)
         try:
-            conn.execute("PRAGMA user_version = 4")
+            conn.execute("PRAGMA user_version = 11")
         finally:
             conn.close()
 

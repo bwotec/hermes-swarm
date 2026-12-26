@@ -9,6 +9,7 @@ afterEach(cleanup)
 const COPY = {
   en: {
     title: 'Lead ended',
+    tile: 'Coordinator · Ended',
     body: "The Lead's session has ended, so nobody will continue this Swarm.",
     copy: 'Copy close command',
     copied: 'Copied the close command. Run it in a terminal: it shows a preview and changes nothing.',
@@ -19,6 +20,7 @@ const COPY = {
   },
   'pt-BR': {
     title: 'Lead terminou',
+    tile: 'Coordenador · Encerrou',
     body: 'A sessão do Lead terminou, então ninguém vai continuar este Swarm.',
     copy: 'Copiar comando de encerramento',
     copied: 'Comando copiado. Rode-o em um terminal: ele mostra uma prévia e não muda nada.',
@@ -58,6 +60,9 @@ const stuck = () => ({
   lead_ended: false,
 })
 
+/** The label on the chip, and after it the reason, which only its tooltip has. */
+const said = (chip) => [textOf(chip), (chip.getAttribute('title') ?? '').replace(/^[^:]*: /, '')].join(' ')
+
 async function chipOf(env) {
   await env.tick()
   const chip = await mount(env.contribution('statusBar.right').render())
@@ -91,7 +96,7 @@ test('chip and list show no urgency for a Lead-ended Swarm, even when its Stall 
 test('a second Swarm that needs attention still raises the chip and opens it', async () => {
   const env = await setup({ swarms: [orphan(), stuck()] })
   const chip = await chipOf(env)
-  assert.equal(textOf(chip), COPY.en.needsAttention)
+  assert.equal(said(chip), `${COPY.en.needsAttention} The work has stopped`)
   await click(chip)
   await env.tick()
   assert.equal(env.fake.lastWorkspace() !== undefined, true, 'the chip opened the pane')
@@ -140,12 +145,12 @@ test('the copied command names the focused chat owner profile, the one the pane 
   assert.deepEqual(env.fake.clipboard, ['hermes -p research swarm-board close sw_6aecd2cba177'])
 })
 
-test('the Lead row and tile show Lead ended instead of working, in both languages', async () => {
+test('the Lead row says Lead ended and the tile Ended instead of working, in both languages', async () => {
   for (const [language, copy] of Object.entries(COPY)) {
     const { pane } = await openOverview(orphan(), { language })
     const tile = pane.querySelector('[data-team-lead]')
     assert.equal(tile !== null, true, `${language}: Lead tile rendered`)
-    assert.equal(textOf(tile).includes(copy.title), true, `${language}: tile says ${copy.title}: ${textOf(tile)}`)
+    assert.equal(textOf(tile).includes(copy.tile), true, `${language}: tile says ${copy.tile}: ${textOf(tile)}`)
     assert.equal(textOf(tile).includes(copy.working), false, `${language}: tile no longer says working`)
     assert.equal(absent(tile, '[data-status="working"]'), true, `${language}: no working status`)
     await click(button(pane, copy.members))
@@ -182,7 +187,7 @@ test('an unknown lookup (null) keeps the Stall alert and the urgency', async () 
   assert.equal(env.backend.summary(env.backend.swarm(orphan().id)).lead_ended, null, 'the fixture serves null')
   assert.equal(pane.querySelector('[data-stall-banner]') !== null, true, 'Stall alert stays')
   assert.equal(absent(pane, '[data-overview-section="lead-ended"]'), true, 'no Lead ended section')
-  assert.equal(textOf(await chipOf(env)), COPY.en.needsYou, 'chip still says Needs you')
+  assert.equal(said(await chipOf(env)), `${COPY.en.needsYou} The Lead waits for a message`, 'chip still says Needs you')
 })
 
 /** The triage probe: impl-1 stopped with an unread handoff from the Lead, then the Lead session ended. */
@@ -243,7 +248,7 @@ test('with the Lead ended, a Lead-owned task done by a current Lead [done] stays
     assert.doesNotMatch(progress, /Up next · \d+\s*Prepare/, `lead_ended ${leadEnded}: Prepare is not queued`)
     await click(button(pane, 'Graph'))
     const hub = pane.querySelector('[data-colony-label="hub"]')
-    assert.match(textOf(hub), /1 of 2 done/, `lead_ended ${leadEnded}: Graph hub ${textOf(hub)}`)
+    assert.match(textOf(hub), /1\/2/, `lead_ended ${leadEnded}: Graph hub ${textOf(hub)}`)
     await cleanup()
   }
 })

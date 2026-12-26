@@ -132,6 +132,8 @@ test('palette icon is the still queen hidden from assistive technology and start
     [ant.getAttribute('data-ant'), ant.getAttribute('data-ant-pose'), ant.getAttribute('aria-hidden')],
     ['queen', 'still', 'true'],
   )
+  const style = getComputedStyle(ant)
+  assert.deepEqual([style.width, style.height], ['14px', '14px'])
   assert.equal(env.liveIntervals().length, before, 'starts no interval')
 })
 

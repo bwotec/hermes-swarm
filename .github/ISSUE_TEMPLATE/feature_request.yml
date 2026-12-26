@@ -20,4 +20,4 @@ body:
     id: constraints
     attributes:
       label: Compatibility and constraints
-      description: Note any impact on `delegation.backend`, `swarm.db` schema, read-only Desktop boundaries, or Hermes Agent APIs.
+      description: Note any impact on `delegation.backend`, `swarm.db` schema, the Desktop pane (read-only except for the Decisions tab), or Hermes Agent APIs.

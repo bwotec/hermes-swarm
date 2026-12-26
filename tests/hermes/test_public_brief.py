@@ -52,31 +52,11 @@ class TestPublicBriefStart(AdminTestCase):
         good = self.start([{"name": "impl-1", "brief": "Own."}])
         self.assertEqual((good["ok"], good["brief_envelopes"][0].get("brief_seq")), (True, 1))
 
-    def test_member_without_brief_gets_the_warning(self) -> None:
-        w1 = [
-            {"name": "scout-1", "role": "scout", "brief": None},
-            {"name": "rev-1", "role": "verifier", "brief": "Review impl-1."},
-            {"name": "impl-1", "role": "worker"},
-        ]
-        started = self.admin({"action": "start", "title": "Ship #6", "members": w1})
-        self.ctx.set_delegation(independent_completions=True)
-        w2 = [
-            {"name": "impl-2", "role": "worker"},
-            {"name": "scout-2", "role": "scout", "brief": "Check edge cases."},
-            {"name": "rev-2", "role": "verifier"},
-        ]
-        enlisted = self.admin({"action": "enlist", "members": w2})
-        for res, wave_key, unbriefed in (
-            (started, "independent_completions", ("scout-1", "impl-1")),
-            (enlisted, "worktree_isolation", ("impl-2", "rev-2")),
-        ):
-            self.assertIn(wave_key, res["warnings"][0])
-            want = [f"@{n} has no public brief; the Board will not show its assignment" for n in unbriefed]
-            self.assertEqual(res["warnings"][1:], want)
-            envs = {e["member"]: e for e in res["brief_envelopes"]}
-            for n in unbriefed:
-                self.assertEqual(("brief_seq" in envs[n], envs[n].get("brief_seq")), (True, None))
-                self.assertNotIn("brief #", envs[n]["header"])
+    def test_a_member_from_before_briefs_were_required_has_a_header_without_one(self) -> None:
+        started = self.start([{"name": "impl-1"}, {"name": "rev-1", "role": "verifier", "brief": "Review."}])
+        old, new = started["brief_envelopes"]
+        self.assertEqual((old["brief_seq"], new["brief_seq"]), (None, 1))
+        self.assertNotIn("brief #", old["header"])
 
     def test_detail_route_serves_the_brief_post(self) -> None:
         brief = "Own parser.py and its tests."
@@ -90,7 +70,12 @@ class TestPublicBriefStart(AdminTestCase):
 
     def test_plugin_writes_no_brief_on_its_own(self) -> None:
         started = self.start(
-            [{"name": "impl-1"}], goal="Top goal", plan={"goal": "Top goal", "threads": [{"title": "core"}]}
+            [{"name": "impl-1"}],
+            goal="Top goal",
+            plan={
+                "goal": "Top goal",
+                "threads": [{"title": "core", "tasks": [{"title": "Build", "owner": "impl-1"}]}],
+            },
         )
         self.spawn(f"{started['brief_envelopes'][0]['header']}\nPrivate extra instructions.")
         read = self.ctx.call_as_lead("swarm_read", {}, session_id=LEAD, conversation_id=LEAD_CONV)
@@ -119,9 +104,17 @@ class TestCoordinatorBriefSkill(unittest.TestCase):
         step1 = section.split("\n2. ", 1)[0]
         low = step1.lower()
         self.assertRegex(step1, r"\{[^{}]*\bname\b[^{}]*\bbrief\b[^{}]*\}")
-        self.assertRegex(low, r"step\s+4")
+        self.assertIn(
+            "1. Prepare `{name, role, option, workspace_policy, owned_paths, brief}` per "
+            "Member. Use `worker` (default), `verifier` or `scout`. The plugin posts your short "
+            "Board-safe contract (`brief`) and cites it in the header (`brief #<seq>`). Group "
+            "slices with `tasks: [{slice, task, owned_paths}]` or equal verifiers or scouts "
+            "with `n`.",
+            step1.splitlines(),
+        )
         self.assertIn("contract", low)
         self.assertRegex(low, r"plugin[^.\n]*post|post[^.\n]*board|board[^.\n]*post")
         self.assertRegex(low, r"header[^.\n]*(?:cit|brief #)|cit\w*[^.\n]*header")
-        later = next((line for line in section.splitlines() if line.startswith("Later Waves:")), "")
+        waves = (SKILL.parent / "references/later-waves.md").read_text("utf-8")
+        later = next((line for line in waves.splitlines() if line.startswith("Later Waves:")), "")
         self.assertIn("brief", later.lower())

@@ -18,8 +18,9 @@ import {
   openPane,
   settle,
   setup,
-  textOf,
+  textOf, showRetired,
 } from './harness.mjs'
+import { assertJoins, byThread } from './colony-port.mjs'
 
 const plugin = await import(new URL(`file://${PLUGIN_PATH}`).href)
 const { MESSAGES, TABS, planModel } = plugin
@@ -266,7 +267,8 @@ function stubReducedMotion(enabled) {
 
 async function openGraph(swarmSpec, { language = 'en', width = null } = {}) {
   const stage = width !== null ? mockGraphWidth(width) : null
-  const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', ...swarmSpec }] })
+  // The Colony groups Members by job: each fixture thread becomes the job of the Members it owns.
+  const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', ...byThread(swarmSpec) }] })
   const pane = await openPane(env)
   await click(button(pane, /Ship/))
   await env.tick()
@@ -289,31 +291,6 @@ function cellGeometrySig(cell) {
   const geom = shape?.getAttribute('points') ?? shape?.getAttribute('d') ?? ''
   assert.ok(transform || geom, 'cell has rendered SVG geometry')
   return `${transform}|${geom}`
-}
-
-function cellCenter(cell) {
-  const transform = cell.getAttribute('transform') ?? ''
-  const m = /translate\(\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*\)/.exec(transform)
-  const tx = m ? Number(m[1]) : 0
-  const ty = m ? Number(m[2]) : 0
-  const shape = cell.querySelector('polygon, path')
-  const raw = shape?.getAttribute('points') ?? shape?.getAttribute('d') ?? ''
-  const nums = raw.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
-  let sx = 0
-  let sy = 0
-  const count = Math.floor(nums.length / 2)
-  for (let i = 0; i < count; i += 1) {
-    sx += nums[i * 2]
-    sy += nums[i * 2 + 1]
-  }
-  return count ? [tx + sx / count, ty + sy / count] : [tx, ty]
-}
-
-function beamEndpoint(beamEl) {
-  const pathEl = beamEl.tagName.toLowerCase() === 'path' ? beamEl : requireEl(beamEl, 'path')
-  const nums = (pathEl.getAttribute('d') ?? '').match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
-  assert.ok(nums.length >= 4, `beam path too short: ${pathEl.getAttribute('d')}`)
-  return [nums.at(-2), nums.at(-1)]
 }
 
 function isHandleVisible(root, name) {
@@ -376,10 +353,10 @@ function beamKeys(pane) {
 
 // -- Tab strip & README -----------------------------------------------------------------------
 
-test('TABS shows Graph fourth in both languages and README lists all five tabs with Graph fourth', async () => {
+test('TABS shows Graph fifth in both languages and README lists all six tabs with Graph fifth', async () => {
   assert.deepEqual(
     TABS.map(({ id, shown }) => `${id}:${shown}`),
-    ['overview:true', 'board:true', 'members:true', 'graph:true', 'history:true'],
+    ['overview:true', 'board:true', 'decisions:true', 'members:true', 'graph:true', 'history:true'],
   )
   const graphEntry = TABS.find((t) => t.id === 'graph')
   assert.equal(typeof graphEntry?.view, 'function')
@@ -388,23 +365,23 @@ test('TABS shows Graph fourth in both languages and README lists all five tabs w
   const paneEn = await openPane(envEn)
   await click(button(paneEn, /Ship/))
   await envEn.tick()
-  assert.deepEqual(tabLabels(paneEn), ['Overview', 'Board', 'Members', 'Graph', 'Raw'])
+  assert.deepEqual(tabLabels(paneEn), ['Overview', 'Board', 'Decisions', 'Members', 'Graph', 'Raw'])
   await cleanup()
 
   const envPt = await setup({ language: 'pt-BR', swarms: [{ id: 'sw1', title: 'Ship', members: [member('impl-1')] }] })
   const panePt = await openPane(envPt)
   await click(button(panePt, /Ship/))
   await envPt.tick()
-  assert.deepEqual(tabLabels(panePt), ['Visão geral', 'Board', 'Membros', 'Grafo', 'JSON'])
+  assert.deepEqual(tabLabels(panePt), ['Visão geral', 'Board', 'Decisões', 'Membros', 'Grafo', 'Raw'])
 
   const readme = readFileSync(path.join(REPO, 'README.md'), 'utf8')
-  const paneLine = readme.split('\n').find((line) => line.includes('Read-only Desktop pane')) ?? ''
-  assert.match(paneLine, /\b(five|5)\b/i, `README pane line should mention five tabs: ${paneLine}`)
-  assert.doesNotMatch(paneLine, /\bfour\b/i, `README pane line should not say four tabs: ${paneLine}`)
+  const paneLine = readme.split('\n').find((line) => line.includes('**Desktop pane.**')) ?? ''
+  assert.match(paneLine, /\b(six|6)\b/i, `README pane line should mention six tabs: ${paneLine}`)
+  assert.doesNotMatch(paneLine, /\bfive\b/i, `README pane line should not say five tabs: ${paneLine}`)
   assert.match(
     paneLine,
-    /Overview.*Board.*Members.*Graph.*Raw/,
-    `README pane line must list the five tabs with Graph fourth: ${paneLine}`,
+    /Overview.*Board.*Decisions.*Members.*Graph.*Raw/,
+    `README pane line must list the six tabs with Graph fifth: ${paneLine}`,
   )
 })
 
@@ -501,7 +478,7 @@ test('colonyLayout fits every flat-topped hex vertex inside viewBox with viewBox
       const layout = colonyLayout(ids, width)
       const { viewBox: vb, R, fit, gap, fitRadius, G } = layout
       assert.ok(R >= 12 && R <= 108, `width=${width} count=${count} R in [12, 108]`)
-      assert.equal(gap, fit < 44 ? 3 : 7, `width=${width} count=${count} gap`)
+      approx(gap, Math.max(3, Math.min(7, 2 * fit - 85)), 1e-6, `width=${width} count=${count} gap`)
       approx(fitRadius, Math.max(12, Math.min(108, fit - gap / 2)), 1e-6)
       approx(G, R + gap / 2, 1e-6)
       assert.deepEqual([vb.x, vb.y], [0, 0])
@@ -534,8 +511,8 @@ test('Graph summary line shows headSeq posts and elapsed minutes in English (sin
   const thirtyFive = Array.from({ length: 35 }, (_, i) => ({ author: i % 2 ? 'impl-1' : 'coordinator', text: `p${i + 1}` }))
 
   for (const [language, pattern] of [
-    ['en', /\b35 posts in 34 min\b/],
-    ['pt-BR', /\b35 posts em 34 min\b/],
+    ['en', /\b35 posts in 34 min 00 s\b/],
+    ['pt-BR', /\b35 posts em 34 min 00 s\b/],
   ]) {
     const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', members, posts: thirtyFive }] })
     const sw = env.backend.swarm('sw1')
@@ -549,8 +526,8 @@ test('Graph summary line shows headSeq posts and elapsed minutes in English (sin
   }
 
   for (const [language, pattern] of [
-    ['en', /\b1 post in 0 min\b/],
-    ['pt-BR', /\b1 post em 0 min\b/],
+    ['en', /\b1 post in 1 min 00 s\b/],
+    ['pt-BR', /\b1 post em 1 min 00 s\b/],
   ]) {
     const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', members, posts: [{ text: 'first' }] }] })
     const sw = env.backend.swarm('sw1')
@@ -568,7 +545,7 @@ test('Graph summary line shows headSeq posts and elapsed minutes in English (sin
 
 // -- Fit at 380/360, title clamp, <title>, untitled fallback ----------------------------------
 
-test('map fits 380 and 360 px widths at rest, clips mid titles to one line and wraps full titles to 2 lines with full <title>, and labels untitled threads', async () => {
+test('map fits 380 and 360 px widths at rest, cuts a long title to one line with the full words in <title>, shows more of it zoomed in, and keeps English job titles in pt-BR', async () => {
   const members = [member('coordinator', { role: 'coordinator' }), member('impl-1'), member('impl-2'), member('impl-3')]
   const midPlan = {
     goal: 'Ship checkout',
@@ -586,31 +563,34 @@ test('map fits 380 and 360 px widths at rest, clips mid titles to one line and w
   const vb360 = parseViewBox(requireEl(pane, '[data-colony-svg]'))
   assert.ok(vb360.width <= 360 + 1e-6, `viewBox width ${vb360.width} fits 360`)
 
-  // 3 threads at 360 px -> R = 66.9 (mid): one clipped title line with full title inside <title>.
-  const cell0 = requireEl(pane, '[data-colony-cell="thread-0"]')
-  const label0 = requireEl(pane, '[data-colony-label="thread-0"]')
+  // 3 job cells at 360 px -> R = 66.9: one cut title line with the full title inside <title>.
+  const cell0 = requireEl(pane, '[data-colony-cell="job:Accessibility and edge cases"]')
+  const label0 = requireEl(pane, '[data-colony-label="job:Accessibility and edge cases"]')
   const midLines0 = [...label0.querySelectorAll('[data-colony-title]')].map(textOf)
-  assert.equal(midLines0.length, 1, 'mid title is one line')
-  assert.equal(midLines0[0], 'Accessibili…')
+  assert.equal(midLines0.length, 1, 'the title is one line')
+  assert.match(midLines0[0], /^Accessibilit.*…$/)
   assert.match(textOf(requireEl(cell0, 'title')), /^Accessibility and edge cases\b/)
 
-  const label1 = requireEl(pane, '[data-colony-label="thread-1"]')
-  assert.equal(textOf(requireEl(label1, '[data-colony-title]')), 'Thread 2')
+  // impl-2 owns a task of an untitled thread: its cell is its own job, Worker, after the other jobs.
+  const label1 = requireEl(pane, '[data-colony-label="job:Worker"]')
+  assert.equal(textOf(requireEl(label1, '[data-colony-title]')), 'Worker')
 
-  // Zoom in -> full (R = 107.04 >= 92): wraps to 2 lines at 15 chars.
+  // Zoom in -> R = 107.04: the same line holds more of the words.
   await click(button(pane, 'Zoom in'))
-  const fullLines0 = [...requireEl(pane, '[data-colony-label="thread-0"]').querySelectorAll('[data-colony-title]')].map(textOf)
-  assert.deepEqual(fullLines0, ['Accessibility', 'and edge cases'])
+  const fullLines0 = [...requireEl(pane, '[data-colony-label="job:Accessibility and edge cases"]').querySelectorAll('[data-colony-title]')].map(textOf)
+  assert.equal(fullLines0.length, 1)
+  assert.match(fullLines0[0], /^Accessibility.*…$/)
+  assert.ok(fullLines0[0].length > midLines0[0].length, `${midLines0[0]} -> ${fullLines0[0]}`)
 
   await cleanup()
   const { pane: panePt } = await openGraph({ members, plan: midPlan }, { language: 'pt-BR', width: 360 })
-  const label1Pt = requireEl(panePt, '[data-colony-label="thread-1"]')
-  assert.equal(textOf(requireEl(label1Pt, '[data-colony-title]')), 'Frente 2')
+  const label1Pt = requireEl(panePt, '[data-colony-label="job:Worker"]')
+  assert.equal(textOf(requireEl(label1Pt, '[data-colony-title]')), 'Worker')
 })
 
 // -- Progress borders & layout stability across status-only polls -----------------------------
 
-test('border progress equals Plan model done/total on threads and hub, and a status-only poll moves no cell', async () => {
+test('border progress equals done/total of each job cell\'s tasks and the hub, and a status-only poll moves no cell', async () => {
   const initialMembers = [
     member('coordinator', { role: 'coordinator', status: 'working' }),
     member('impl-1', { status: 'done', run_state: 'stopped' }),
@@ -652,48 +632,48 @@ test('border progress equals Plan model done/total on threads and hub, and a sta
       assert.equal(p.opacity, '1', `${id} stroke-opacity is 1 when ratio > 0`)
     }
   }
-  checkProgress('thread-0', 0.5)
-  checkProgress('thread-1', 1)
-  checkProgress('thread-2', 0)
+  checkProgress('job:API', 0.5)
+  checkProgress('job:Tests', 1)
+  checkProgress('job:Docs', 0)
   checkProgress('hub', 3 / 5)
   const hubText = textOf(requireEl(pane, '[data-colony-label="hub"]'))
-  assert.equal(hubText, '3/5', 'mid hub at 380 px reads d/t only')
+  assert.equal(hubText, 'Coordinator3/5', 'the hub reads its name and d/t')
 
-  const cellIds = ['hub', 'thread-0', 'thread-1', 'thread-2']
+  const cellIds = ['hub', 'job:API', 'job:Tests', 'job:Docs']
   const before = Object.fromEntries(cellIds.map((id) => [id, cellGeometrySig(requireEl(pane, `[data-colony-cell="${id}"]`))]))
 
-  env.backend.setMembers('sw1', [
+  env.backend.setMembers('sw1', byThread({ plan, members: [
     member('coordinator', { role: 'coordinator', status: 'working' }),
     member('impl-1', { status: 'done', run_state: 'stopped' }),
     member('impl-2', { status: 'done', run_state: 'stopped' }),
     member('impl-3', { status: 'done', run_state: 'stopped' }),
     member('rev-1', { status: 'working' }),
-  ])
+  ] }).members)
   await env.tick()
 
-  checkProgress('thread-0', 1)
+  checkProgress('job:API', 1)
   checkProgress('hub', 4 / 5)
   const after = Object.fromEntries(cellIds.map((id) => [id, cellGeometrySig(requireEl(pane, `[data-colony-cell="${id}"]`))]))
   assert.deepEqual(after, before, 'status-only poll must not move any cell')
 
-  // Full hub (after zooming in) shows Lead label and d of t done.
+  // Zoomed in the hub shows the same two lines.
   await click(button(pane, 'Zoom in'))
   const fullHubText = textOf(requireEl(pane, '[data-colony-label="hub"]'))
   assert.match(fullHubText, /Coordinator/)
-  assert.match(fullHubText, /4 of 5 done/)
+  assert.match(fullHubText, /4\/5/)
 
   await cleanup()
   const { pane: panePt } = await openGraph({ members: initialMembers, plan }, { language: 'pt-BR', width: 380 })
-  assert.equal(textOf(requireEl(panePt, '[data-colony-label="hub"]')), '3/5')
+  assert.equal(textOf(requireEl(panePt, '[data-colony-label="hub"]')), 'Coordenador3/5')
   await click(button(panePt, 'Aumentar zoom'))
   const hubPt = textOf(requireEl(panePt, '[data-colony-label="hub"]'))
   assert.match(hubPt, /Coordenador/)
-  assert.match(hubPt, /3 de 5 concluídas/)
+  assert.match(hubPt, /3\/5/)
 })
 
-// -- Lead placement, multi-thread Member, Other cell, and >18 threads -------------------------
+// -- Lead placement, Members by job, and more than 18 jobs ------------------------------------
 
-test('Lead sits only in hub while its tasks count; multi-thread Member uses threadOf; threadless and >18 threads sit in Other', async () => {
+test('Lead sits only in hub while its tasks count; a Member sits in its job cell only; past 18 jobs the rest share the last slot', async () => {
   const members = [
     member('coordinator', { role: 'coordinator', status: 'done' }),
     member('impl-1', { status: 'working' }),
@@ -723,8 +703,10 @@ test('Lead sits only in hub while its tasks count; multi-thread Member uses thre
 
   assert.equal(absent(pane, '[data-colony-ant-cell="hub"] [data-ant="queen"]'), false, 'queen sits in hub')
 
-  assert.equal(absent(pane, '[data-colony-ant-cell="thread-0"] [data-ant="queen"]'), true, 'Lead does not appear as an ant inside thread-0')
-  assert.equal(Number(requireEl(pane, '[data-colony-progress="thread-0"]').getAttribute('data-progress-ratio')), 0.5)
+  assert.equal(absent(pane, '[data-colony-ant-cell="job:First"] [data-ant="queen"]'), true, 'Lead does not appear as an ant inside a job cell')
+  // A job cell counts its own Members' tasks: the Lead's done Approve task counts only in the hub.
+  assert.equal(Number(requireEl(pane, '[data-colony-progress="job:First"]').getAttribute('data-progress-ratio')), 0)
+  assert.equal(Number(requireEl(pane, '[data-colony-progress="job:Second"]').getAttribute('data-progress-ratio')), 1)
 
   // Hub totals match planModel() totals (including Lead's task and scout-1).
   const expectedTotals = planModel(plan, members, members).totals
@@ -733,15 +715,15 @@ test('Lead sits only in hub while its tasks count; multi-thread Member uses thre
     expectedTotals.done / expectedTotals.total,
   )
 
-  // impl-1 belongs to planModel().threadOf('impl-1') === thread-0, not thread-1.
+  // impl-1 owns tasks in two threads but draws once, in its job cell.
   assert.equal(planModel(plan, members, members).threadOf('impl-1')?.id, 'thread-0')
-  assert.equal(absent(pane, '[data-colony-ant-cell="thread-0"] [data-colony-handle="impl-1"]'), false)
-  assert.equal(absent(pane, '[data-colony-ant-cell="thread-1"] [data-colony-handle="impl-1"]'), true)
+  assert.equal(absent(pane, '[data-colony-ant-cell="job:First"] [data-colony-handle="impl-1"]'), false)
+  assert.equal(absent(pane, '[data-colony-ant-cell="job:Second"] [data-colony-handle="impl-1"]'), true)
 
-  // Threadless Member scout-1 sits in Other.
-  assert.equal(absent(pane, '[data-colony-ant-cell="other"] [data-colony-handle="scout-1"]'), false)
+  // scout-1 owns no task: it sits in its own job, Worker.
+  assert.equal(absent(pane, '[data-colony-ant-cell="job:Worker"] [data-colony-handle="scout-1"]'), false)
 
-  // More than 18 threads: threads 0..17 render in their own cells, 18..19 collapse into Other.
+  // More than 18 jobs: jobs 0..17 render in their own cells, 18..19 share the last slot.
   await cleanup()
   const twentyMembers = [
     member('coordinator', { role: 'coordinator' }),
@@ -752,35 +734,40 @@ test('Lead sits only in hub while its tasks count; multi-thread Member uses thre
     tasks: [{ title: `Task ${i}`, owner: `w-${i}` }],
   }))
   const { pane: pane20 } = await openGraph({ members: twentyMembers, plan: { goal: 'Many', threads: twentyThreads } }, { width: 590 })
-  for (let i = 0; i < 18; i += 1) assert.equal(absent(pane20, `[data-colony-cell="thread-${i}"]`), false)
-  assert.equal(absent(pane20, '[data-colony-cell="thread-18"]'), true)
-  assert.equal(absent(pane20, '[data-colony-cell="thread-19"]'), true)
+  for (let i = 0; i < 18; i += 1) assert.equal(absent(pane20, `[data-colony-cell="job:T${i}"]`), false)
+  assert.equal(absent(pane20, '[data-colony-cell="job:T18"]'), true)
+  assert.equal(absent(pane20, '[data-colony-cell="job:T19"]'), true)
   assert.equal(absent(pane20, '[data-colony-cell="other"]'), false)
-  // Open Other card to confirm overflow Members w-18 and w-19 live there.
+  assert.equal(textOf(requireEl(pane20, '[data-colony-cell-btn="other"]')), '2 more jobs (0/2) · Working')
+  // Open the shared card to confirm overflow Members w-18 and w-19 live there.
   await click(requireEl(pane20, '[data-colony-cell-btn="other"]'))
   const otherCardText = textOf(requireEl(pane20, '[data-colony-card="other"]'))
   assert.match(otherCardText, /@w-18/)
   assert.match(otherCardText, /@w-19/)
 })
 
-// -- Threadless Plan: four state cells --------------------------------------------------------
+// -- Threadless Plan: job cells --------------------------------------------------------------
 
-test('a Plan without threads renders the four state cells (working, waiting, resting, done) with correct poses', async () => {
+test('a Plan without threads renders job cells, not state cells, with correct poses', async () => {
   const members = [
     member('coordinator', { role: 'coordinator', status: 'working' }),
-    member('w-work', { status: 'working', run_state: 'running' }),
-    member('w-attn', { status: 'needs_attention', run_state: 'stopped' }),
-    member('w-rev', { status: 'review', run_state: 'stopped' }),
-    member('w-queue', { status: 'queued', run_state: 'planned' }),
-    member('w-idle', { status: 'idle', run_state: 'stopped' }),
-    member('w-done', { status: 'done', run_state: 'stopped' }),
-    member('w-old', { status: 'idle', run_state: 'killed', killed_at: 1_800_000_050 }),
+    member('w-work', { status: 'working', run_state: 'running', option_hint: 'code' }),
+    member('w-attn', { status: 'needs_attention', run_state: 'stopped', option_hint: 'review' }),
+    member('w-rev', { status: 'review', run_state: 'stopped', option_hint: 'review' }),
+    member('w-queue', { status: 'queued', run_state: 'planned', option_hint: 'qa' }),
+    member('w-idle', { status: 'idle', run_state: 'stopped', option_hint: 'qa' }),
+    member('w-done', { status: 'done', run_state: 'stopped', option_hint: 'design' }),
+    member('w-old', { status: 'idle', run_state: 'killed', killed_at: 1_800_000_050, option_hint: 'qa' }),
   ]
   const { pane } = await openGraph({ members, plan: { goal: 'Ad-hoc swarm' } }, { width: 590 })
+  await showRetired(pane)
 
   assert.equal(absent(pane, '[data-colony-cell="thread-0"]'), true)
-  for (const id of ['hub', 'working', 'waiting', 'resting', 'done']) {
-    assert.equal(absent(pane, `[data-colony-cell="${id}"]`), false, `expected state cell ${id}`)
+  for (const id of ['working', 'waiting', 'resting', 'done']) {
+    assert.equal(absent(pane, `[data-colony-cell="${id}"]`), true, `no state cell ${id}`)
+  }
+  for (const id of ['hub', 'job:Coder', 'job:Reviewer', 'job:QA', 'job:Designer']) {
+    assert.equal(absent(pane, `[data-colony-cell="${id}"]`), false, `expected cell ${id}`)
   }
 
   const checkCellMembers = async (cellId, expected) => {
@@ -788,55 +775,55 @@ test('a Plan without threads renders the four state cells (working, waiting, res
     const cardText = textOf(requireEl(pane, `[data-colony-card="${cellId}"]`))
     for (const handle of expected) assert.match(cardText, new RegExp(`@${handle}\\b`), `${cellId} card has @${handle}`)
   }
-  await checkCellMembers('working', ['w-work'])
-  await checkCellMembers('waiting', ['w-attn', 'w-rev'])
-  await checkCellMembers('resting', ['w-queue', 'w-idle', 'w-old'])
-  await checkCellMembers('done', ['w-done'])
+  await checkCellMembers('job:Coder', ['w-work'])
+  await checkCellMembers('job:Reviewer', ['w-attn', 'w-rev'])
+  await checkCellMembers('job:QA', ['w-queue', 'w-idle', 'w-old'])
+  await checkCellMembers('job:Designer', ['w-done'])
 
-  const workAnt = requireEl(pane, '[data-colony-ant-cell="working"] [data-ant]')
+  const workAnt = requireEl(pane, '[data-colony-ant-cell="job:Coder"] [data-ant]')
   assert.equal(workAnt.getAttribute('data-ant-pose'), 'working')
-  const restPoses = [...pane.querySelectorAll('[data-colony-ant-cell="resting"] [data-ant]')].map((el) =>
+  const restPoses = [...pane.querySelectorAll('[data-colony-ant-cell="job:QA"] [data-ant]')].map((el) =>
     el.getAttribute('data-ant-pose'),
   )
   assert.deepEqual(restPoses.sort(), ['resting', 'resting', 'retired'])
-  const doneAnt = requireEl(pane, '[data-colony-ant-cell="done"] [data-ant]')
+  const doneAnt = requireEl(pane, '[data-colony-ant-cell="job:Designer"] [data-ant]')
   assert.equal(doneAnt.getAttribute('data-ant-pose'), 'still')
   assert.equal(doneAnt.querySelector('[data-cells="z"]') === null, true, 'done ant has no sleep marks')
   const doneMark = doneAnt.querySelector('svg[data-ant-done-mark]')
   assert.equal(doneMark !== null, true, 'done ant renders completion mark')
   assert.equal(doneMark?.querySelector('circle[fill="var(--ui-green)"]') !== null, true, 'done mark uses var(--ui-green)')
   assert.equal(doneMark?.querySelector('path') !== null, true, 'done mark draws tick path')
-  assert.equal(absent(pane, '[data-colony-ant-cell="working"] [data-ant-done-mark]'), true)
-  assert.equal(absent(pane, '[data-colony-ant-cell="resting"] [data-ant-done-mark]'), true)
+  assert.equal(absent(pane, '[data-colony-ant-cell="job:Coder"] [data-ant-done-mark]'), true)
+  assert.equal(absent(pane, '[data-colony-ant-cell="job:QA"] [data-ant-done-mark]'), true)
 })
 
-// -- Handle threshold (R >= 92) & Zoom in (x1.6) / Fit ----------------------------------------
+// -- Handle threshold & Zoom in (x1.6) / Fit ----------------------------------------
 
-test('handles hide strictly below R = 92 and appear again after clicking Zoom in (x1.6)', async () => {
+test('handles hide in small cells and appear again after clicking Zoom in (x1.6)', async () => {
   const workers = Array.from({ length: 8 }, (_, i) => member(`w-${i + 1}`))
   const plan = {
     goal: 'Many threads',
     threads: workers.map((m, i) => ({ title: `Thread ${i + 1}`, tasks: [{ title: `Task ${i + 1}`, owner: m.name }] })),
   }
-  // 8 threads spanX = 8 -> at 360 px Rfit = 40.5 (mid). Step 1: 64.8 (mid, hidden); step 2: 103.68 >= 92 (names show).
+  // 8 threads spanX = 8 -> at 360 px Rfit = 42.5. Step 1: 68 (hidden); step 2: 108.8 (names show).
   const { pane } = await openGraph(
     { members: [member('coordinator', { role: 'coordinator' }), ...workers], plan },
     { width: 360 },
   )
-  assert.equal(isHandleVisible(pane, 'w-1'), false, 'handles hidden below R = 92 at 360 px')
+  assert.equal(isHandleVisible(pane, 'w-1'), false, 'handles hidden at 360 px')
 
   await click(button(pane, 'Zoom in'))
-  approx(Number(requireEl(pane, '[data-colony-map]').getAttribute('data-colony-radius')), 64.8, 0.3, '1 step x1.6 gives R = 64.8')
-  assert.equal(isHandleVisible(pane, 'w-1'), false, 'handles stay hidden at R = 64.8 (< 92) after 1 step')
+  approx(Number(requireEl(pane, '[data-colony-map]').getAttribute('data-colony-radius')), 68, 0.3, '1 step x1.6 gives R = 68')
+  assert.equal(isHandleVisible(pane, 'w-1'), false, 'handles stay hidden at R = 68 after 1 step')
 
   await click(button(pane, 'Zoom in'))
-  approx(Number(requireEl(pane, '[data-colony-map]').getAttribute('data-colony-radius')), 103.68, 0.3, '2 steps x1.6 gives R = 103.68')
-  assert.equal(isHandleVisible(pane, 'w-1'), true, 'handles reappear at R = 103.68 (>= 92) after 2 steps')
+  approx(Number(requireEl(pane, '[data-colony-map]').getAttribute('data-colony-radius')), 108.8, 0.3, '2 steps x1.6 gives R = 108.8')
+  assert.equal(isHandleVisible(pane, 'w-1'), true, 'handles reappear at R = 108.8 after 2 steps')
 
   await click(button(pane, 'Fit'))
   assert.equal(isHandleVisible(pane, 'w-1'), false, 'Fit returns to rest and hides handles again')
 
-  // At wide width with 2 threads, R = 108 >= 92 so handles are visible at rest.
+  // At wide width with 2 threads, R = 108, so handles are visible at rest.
   await cleanup()
   const { pane: wide } = await openGraph(
     {
@@ -903,7 +890,7 @@ test('Classic waiting arrows and marker use Shared ATTENTION (--ui-status-warnin
     else rootStyle.removeProperty('--ui-accent')
   })
 
-  const { pane } = await openGraph({
+  const { env, pane } = await openGraph({
     members: [
       member('coordinator', { role: 'coordinator' }),
       member('impl-1', { status: 'working', waiting_on: [] }),
@@ -916,12 +903,13 @@ test('Classic waiting arrows and marker use Shared ATTENTION (--ui-status-warnin
         { title: 'Verify', tasks: [{ title: 'Review', owner: 'rev-1' }] },
       ],
     },
-    posts: [{ author: 'impl-1', text: '@rev-1 ready for check' }],
   })
+  env.backend.addPost('sw1', { author: 'impl-1', text: '@rev-1 ready for check' })
+  await env.tick()
 
   const ATTENTION = 'var(--portal-status-attention, var(--ui-status-warning))'
   const waitLink = requireEl(pane, '[data-waiting-link="rev-1->impl-1"]')
-  const waitStroke = waitLink.getAttribute('stroke') ?? ''
+  const waitStroke = requireEl(pane, '[data-waiting-dashes]').getAttribute('stroke') ?? '' // the dashes of all lines are one path
   const markerEnd = waitLink.getAttribute('marker-end') ?? ''
   const markerMatch = /^url\(#(.+)\)$/.exec(markerEnd)
   assert.ok(markerMatch, `expected marker-end url(#id), got "${markerEnd}"`)
@@ -951,14 +939,14 @@ test('Classic waiting arrows and marker use Shared ATTENTION (--ui-status-warnin
 
 // -- Beams & reduced motion -------------------------------------------------------------------
 
-test('newest post beams stay drawn, @all excludes retired/author, dot animates once only for live posts', async () => {
+test('a live post draws its beam once and its dot travels once, and an @all post draws none', async () => {
   const anims = captureDotAnimations()
   const members = [
     member('coordinator', { role: 'coordinator' }),
     member('impl-1', { status: 'working' }),
     member('impl-2', { status: 'working' }),
     member('rev-1', { status: 'review' }),
-    member('old-1', { status: 'done', run_state: 'killed', killed_at: 1_800_000_010 }),
+    member('old-1', { status: 'done', run_state: 'killed', killed_at: 1_800_000_001 }),
   ]
   const plan = {
     goal: 'Ship',
@@ -982,10 +970,10 @@ test('newest post beams stay drawn, @all excludes retired/author, dot animates o
       .map((el) => `${el.getAttribute('data-beam')}#${el.getAttribute('data-beam-seq')}`)
       .sort()
 
-  assert.deepEqual(beams(), ['impl-1->impl-2#2', 'impl-1->rev-1#2'])
+  assert.deepEqual(beams(), [])
   assert.equal(anims.dotCalls().length, 0, 'pre-existing newest post does not animate dot on mount')
 
-  // Live post arrives -> beams switch to #3 and dot animates ONCE.
+  // Live post arrives -> its beam is drawn and its dot animates ONCE.
   env.backend.addPost('sw1', { author: 'rev-1', text: '@impl-1 looks good' })
   await env.tick()
   assert.deepEqual(beams(), ['rev-1->impl-1#3'])
@@ -993,48 +981,50 @@ test('newest post beams stay drawn, @all excludes retired/author, dot animates o
   assert.equal(anims.dotCalls()[0].dot, 'rev-1->impl-1')
   assert.equal(anims.dotCalls()[0].iterations, 1)
 
-  // Another poll with no new post keeps beams drawn and does not re-animate.
+  // Another poll with no new post keeps the beam drawn and does not re-animate.
   anims.clear()
-  await env.tick()
+  await act(async () => env.liveIntervals().find((timer) => timer.ms > 1000).fn())
+  await settle()
   assert.deepEqual(beams(), ['rev-1->impl-1#3'])
   assert.equal(anims.dotCalls().length, 0)
 
-  // Live @all post beams to every other non-retired Member (excludes author impl-1 and killed old-1).
+  // A live @all post is a handoff to nobody.
   env.backend.addPost('sw1', { author: 'impl-1', text: '@all wrap up' })
   await env.tick()
+  assert.deepEqual(beams(), [])
+  assert.equal(anims.dotCalls().length, 0)
+
+  // Replay still draws it, to every other non-retired Member (excludes author impl-1 and killed old-1).
+  await click(requireEl(pane, '[data-replay-control="start"]'))
+  for (let k = 1; k <= 4; k += 1) await click(requireEl(pane, '[data-replay-control="forward"]'))
   assert.deepEqual(beams(), ['impl-1->coordinator#4', 'impl-1->impl-2#4', 'impl-1->rev-1#4'])
-  assert.equal(anims.dotCalls().length, 3)
   assert.deepEqual(
-    anims.dotCalls().map((c) => c.dot).sort(),
+    anims.dotCalls().slice(-3).map((c) => c.dot).sort(),
     ['impl-1->coordinator', 'impl-1->impl-2', 'impl-1->rev-1'],
   )
   assert.ok(anims.dotCalls().every((c) => c.iterations === 1))
 })
 
-test('beam to a +N hidden Member aims at its +N anchor and deduplicates coincident hidden targets', async () => {
+test('beams to Members behind +N are one line to +N with their number', async () => {
   const workers = Array.from({ length: 8 }, (_, i) => member(`w-${i + 1}`))
-  const { pane } = await openGraph({
+  const { env, pane } = await openGraph({
     members: [member('coordinator', { role: 'coordinator' }), ...workers],
     plan: {
       goal: 'Overflow beam',
       threads: [{ title: 'Crowded', tasks: workers.map((m) => ({ title: m.name, owner: m.name })) }],
     },
-    posts: [{ author: 'coordinator', text: '@w-7 @w-8 ping' }],
   })
+  env.backend.addPost('sw1', { author: 'coordinator', text: '@w-7 @w-8 ping' })
+  await env.tick()
 
-  const ov = requireEl(requireEl(pane, '[data-colony-label="thread-0"]'), '[data-colony-overflow]')
+  const ov = requireEl(requireEl(pane, '[data-colony-label="job:Crowded"]'), '[data-colony-overflow]')
   assert.equal(textOf(ov), '+3')
-  const [ox, oy] = [Number(ov.getAttribute('data-anchor-x')), Number(ov.getAttribute('data-anchor-y'))]
-  assert.equal(Number.isFinite(ox) && Number.isFinite(oy), true)
 
   const beams = [...pane.querySelectorAll('[data-beam]')]
-  assert.equal(beams.length, 1, 'coincident beams to hidden w-7 and w-8 deduplicate to one')
-  const beam = requireEl(pane, '[data-beam="coordinator->w-7"]')
-  const [tx, ty] = (beam.getAttribute('data-link-to') ?? '').split(',').map(Number)
-  approx(tx, ox, 1, 'w-7 hidden beam aims at +N anchor x')
-  approx(ty, oy, 1, 'w-7 hidden beam aims at +N anchor y')
-  const [ex, ey] = beamEndpoint(beam)
-  approx(Math.hypot(ox - ex, oy - ey), 13, 0.5, 'w-7 beam stops 13px before +N anchor')
+  assert.equal(beams.length, 1, 'the beams to the hidden w-7 and w-8 are one line')
+  assert.equal(beams[0].getAttribute('data-link-count'), '2')
+  assert.equal(textOf(requireEl(pane, '[data-colony-line-count]')), '2')
+  assertJoins(beams[0], requireEl(pane, '[data-colony-ant="coordinator"]'), requireEl(pane, '[data-colony-overflow-tip="job:Crowded"]'), 'joined beam')
 })
 
 test('under reduced motion beams and waiting links still draw, but no beam dot travels and no ant walks', async () => {
@@ -1062,10 +1052,10 @@ test('under reduced motion beams and waiting links still draw, but no beam dot t
   assert.equal(absent(pane, '[data-waiting-link="rev-1->impl-1"]'), false, 'waiting link still drawn')
   assert.equal(anims.dotCalls().length, 0, 'beam dot never animates under reduced motion')
   assert.equal(env.liveIntervals().filter((t) => t.ms === 250).length, 0, 'no walking ant ticker under reduced motion')
-  assert.equal(requireEl(pane, '[data-colony-ant-cell="thread-0"] [data-ant]').getAttribute('data-ant-frame'), 'walk1')
+  assert.equal(requireEl(pane, '[data-colony-ant-cell="job:A"] [data-ant]').getAttribute('data-ant-frame'), 'walk1')
 })
 
-test('multi-post tick draws and animates beams for every newly arrived post, even with a trailing recipientless post', async () => {
+test('multi-post tick draws and animates the newest post that names somebody, even with a trailing recipientless post', async () => {
   const anims = captureDotAnimations()
   const members = [
     member('coordinator', { role: 'coordinator' }),
@@ -1085,8 +1075,8 @@ test('multi-post tick draws and animates beams for every newly arrived post, eve
     posts: [{ author: 'coordinator', text: '@impl-1 kick off' }],
   })
 
-  assert.deepEqual(beamKeys(pane), ['coordinator->impl-1#1'])
-  assert.equal(anims.dotCalls().length, 0, 'initial post draws statically')
+  assert.deepEqual(beamKeys(pane), [])
+  assert.equal(anims.dotCalls().length, 0, 'the initial post is no news')
 
   // Tick 1: recipient post followed by a recipientless post before one poll tick.
   env.backend.addPost('sw1', { author: 'impl-1', text: '@rev-1 ready' })
@@ -1105,14 +1095,11 @@ test('multi-post tick draws and animates beams for every newly arrived post, eve
   env.backend.addPost('sw1', { author: 'rev-1', text: '@coordinator lgtm' })
   await env.tick()
 
-  assert.equal(absent(pane, '[data-beam="impl-1->rev-1"]'), false)
+  assert.equal(absent(pane, '[data-beam="impl-1->rev-1"]'), true)
   assert.equal(absent(pane, '[data-beam="rev-1->coordinator"]'), false)
-  assert.deepEqual(beamKeys(pane), ['impl-1->rev-1#4', 'rev-1->coordinator#5'])
-  assert.equal(anims.dotCalls().length, 2)
-  assert.deepEqual(
-    anims.dotCalls().map((c) => c.dot).sort(),
-    ['impl-1->rev-1', 'rev-1->coordinator'],
-  )
+  assert.deepEqual(beamKeys(pane), ['rev-1->coordinator#5'])
+  assert.equal(anims.dotCalls().length, 1)
+  assert.deepEqual(anims.dotCalls().map((c) => c.dot), ['rev-1->coordinator'])
   assert.equal(anims.dotCalls().every((c) => c.iterations === 1), true)
 })
 
@@ -1143,7 +1130,7 @@ test('under reduced motion a multi-post tick with a trailing recipientless post 
   assert.equal(anims.dotCalls().length, 0, 'zero beam dots animate under reduced motion')
 })
 
-test('switching Swarms resets beam tracking so Swarm 2 draws only its newest post statically until a new post arrives', async () => {
+test('switching Swarms resets beam tracking so Swarm 2 draws nothing until a new post arrives', async () => {
   const anims = captureDotAnimations()
   const env = await setup({
     swarms: [
@@ -1183,7 +1170,7 @@ test('switching Swarms resets beam tracking so Swarm 2 draws only its newest pos
   await click(button(pane, /Alpha/))
   await env.tick()
   await click(button(pane, 'Graph'))
-  assert.deepEqual(beamKeys(pane), ['coordinator->a1#1'])
+  assert.deepEqual(beamKeys(pane), [])
   assert.equal(anims.dotCalls().length, 0)
 
   env.backend.addPost('sw1', { author: 'a1', text: '@a2 live on alpha' })
@@ -1198,9 +1185,9 @@ test('switching Swarms resets beam tracking so Swarm 2 draws only its newest pos
   await click(button(pane, 'Graph'))
 
   assert.equal(absent(pane, '[data-beam="coordinator->b1"]'), true, 'Swarm 2 older post #1 must not draw on open')
-  assert.equal(absent(pane, '[data-beam="b1->b2"]'), false, 'Swarm 2 newest post #2 draws on open')
-  assert.deepEqual(beamKeys(pane), ['b1->b2#2'])
-  assert.equal(anims.dotCalls().length, 0, 'Swarm 2 pre-existing newest post draws statically with zero animations')
+  assert.equal(absent(pane, '[data-beam="b1->b2"]'), true, 'nor does its newest post #2')
+  assert.deepEqual(beamKeys(pane), [])
+  assert.equal(anims.dotCalls().length, 0, 'zero animations on open')
 
   env.backend.addPost('sw2', { author: 'b2', text: '@coordinator wrapped' })
   await env.tick()
@@ -1212,14 +1199,14 @@ test('switching Swarms resets beam tracking so Swarm 2 draws only its newest pos
 
 // -- Zoom buttons, drag pan, no wheel capture, legend -----------------------------------------
 
-test('Zoom in, Zoom out, Fit buttons work on zoomable maps (hidden on 1-thread at 380px), drag pans scroll box when zoomed, wheel is never captured, and legend renders in en and pt-BR', async () => {
+test('Zoom in, Zoom out, Fit buttons work on every map (shown on 1-thread at 380px), drag pans scroll box when zoomed, wheel is never captured, and legend renders in en and pt-BR', async () => {
   const oneThread = {
     members: [member('coordinator', { role: 'coordinator' }), member('impl-1')],
     plan: { goal: 'One thread', threads: [{ title: 'Core', tasks: [{ title: 'Build', owner: 'impl-1' }] }] },
   }
   const { pane: onePane } = await openGraph(oneThread, { width: 380 })
-  assert.equal(absent(onePane, '[data-colony-zoom]'), true, 'zoom buttons hidden on 1-thread map at 380px (zmax < 1.15)')
-  assert.equal(hasButton(onePane, 'Zoom in'), false)
+  assert.equal(absent(onePane, '[data-colony-zoom]'), false, 'zoom buttons shown on 1-thread map at 380px')
+  assert.equal(button(onePane, 'Zoom in').disabled, false, 'Zoom in enabled on 1-thread map at 380px')
   await cleanup()
 
   const fourMembers = [
@@ -1303,7 +1290,7 @@ test('pointer click on a readable hex cell opens/closes its card, while >=5px dr
   const { pane } = await openGraph({ members, plan }, { width: 380 })
 
   const scroll = requireEl(pane, '[data-colony-scroll]')
-  const cell = requireEl(pane, '[data-colony-cell="thread-0"]')
+  const cell = requireEl(pane, '[data-colony-cell="job:Core 1"]')
 
   // 1. At Fit (not zoomed), a pointer drag does NOT pan and click selects/deselects card.
   await act(async () => {
@@ -1314,7 +1301,7 @@ test('pointer click on a readable hex cell opens/closes its card, while >=5px dr
   assert.deepEqual([scroll.scrollLeft, scroll.scrollTop, scroll.style.cursor !== 'grabbing'], [0, 0, true], 'unzoomed drag does not pan')
 
   await click(cell)
-  assert.equal(absent(pane, '[data-colony-card="thread-0"]'), false, 'click opens card')
+  assert.equal(absent(pane, '[data-colony-card="job:Core 1"]'), false, 'click opens card')
   await click(cell)
   assert.equal(absent(pane, '[data-colony-card]'), true, 'second click closes card')
 
@@ -1449,14 +1436,9 @@ test('labels paint above waiting links and beams under data-colony-label with po
       { title: 'Review pass', tasks: [{ title: 'Check', owner: 'rev-1' }] },
     ],
   }
-  const { pane } = await openGraph(
-    {
-      members,
-      plan,
-      posts: [{ author: 'impl-1', text: '@rev-1 @coordinator ready for review' }],
-    },
-    { width: 590 },
-  )
+  const { env, pane } = await openGraph({ members, plan }, { width: 590 })
+  env.backend.addPost('sw1', { author: 'impl-1', text: '@rev-1 @coordinator ready for review' })
+  await env.tick()
 
   const svg = requireEl(pane, '[data-colony-svg]')
   const overlays = [...svg.querySelectorAll('[data-waiting-link], [data-beam]')]
@@ -1464,21 +1446,21 @@ test('labels paint above waiting links and beams under data-colony-label with po
   assert.ok(overlays.length >= 4, `expected waiting links and beams, found ${overlays.length}`)
   assert.deepEqual(
     labels.map((el) => el.getAttribute('data-colony-label')),
-    ['hub', 'thread-0', 'thread-1'],
+    ['hub', `job:${fullTitle}`, 'job:Review pass'],
   )
 
-  // Condition 1: every [data-colony-label] (hub text, wrapped titles, counts) follows every waiting link and beam; names sit in the ant layer.
+  // Condition 1: every [data-colony-label] (hub text, titles, counts) follows every waiting link and beam; names sit in the ant layer.
   const hubLabel = requireEl(svg, '[data-colony-label="hub"]')
   assert.match(textOf(hubLabel), /Coordinator/)
-  assert.match(textOf(hubLabel), /1 of 2 done/)
-  const t0Label = requireEl(svg, '[data-colony-label="thread-0"]')
+  assert.match(textOf(hubLabel), /1\/2/)
+  const t0Label = requireEl(svg, `[data-colony-label="job:${fullTitle}"]`)
   const t0Titles = [...t0Label.querySelectorAll('[data-colony-title]')].map(textOf)
-  assert.equal(t0Titles.length, 2, 'full title wraps into 2 SVG text lines')
-  assert.equal(t0Titles[1].endsWith('…'), true)
+  assert.equal(t0Titles.length, 1, 'a title is one SVG text line')
+  assert.equal(t0Titles[0].endsWith('…'), true)
   assert.match(textOf(t0Label), /1\/1/)
   assert.equal(absent(t0Label, '[data-colony-handle="impl-1"]'), true, 'names moved out of SVG label layer')
   assert.equal(absent(pane, '[data-colony-ant="impl-1"] [data-colony-handle="impl-1"]'), false, 'name lives on ant layer')
-  const t1Label = requireEl(svg, '[data-colony-label="thread-1"]')
+  const t1Label = requireEl(svg, '[data-colony-label="job:Review pass"]')
   assert.equal(textOf(requireEl(t1Label, '[data-colony-title]')), 'Review pass')
   assert.match(textOf(t1Label), /0\/1/)
   assert.equal(absent(pane, '[data-colony-ant="rev-1"] [data-colony-handle="rev-1"]'), false, 'name lives on ant layer')
@@ -1505,16 +1487,16 @@ test('labels paint above waiting links and beams under data-colony-label with po
     )
     assert.equal(label.querySelectorAll('polygon').length, 0, `label ${labelId} must not add a second hit polygon`)
   }
-  const cell0 = requireEl(pane, '[data-colony-cell="thread-0"]')
+  const cell0 = requireEl(pane, `[data-colony-cell="job:${fullTitle}"]`)
   await click(cell0)
   assert.equal(cell0.getAttribute('data-selected'), 'true')
-  assert.equal(absent(pane, '[data-colony-card="thread-0"]'), false)
+  assert.equal(absent(pane, `[data-colony-card="job:${fullTitle}"]`), false)
 
-  // Condition 3: accessible name and role of every cell's native button stay unchanged.
+  // Condition 3: accessible name and role of every cell's native button; a job says its state.
   for (const [id, expectedLabel, expectedPressed] of [
     ['hub', 'Coordinator (1/2)', 'false'],
-    ['thread-0', `${fullTitle} (1/1)`, 'true'],
-    ['thread-1', 'Review pass (0/1)', 'false'],
+    [`job:${fullTitle}`, `${fullTitle} (1/1) · Done`, 'true'],
+    ['job:Review pass', 'Review pass (0/1) · Waiting', 'false'],
   ]) {
     const btn = requireEl(pane, `[data-colony-cell-btn="${id}"]`)
     assert.equal(btn.tagName, 'BUTTON')
@@ -1523,7 +1505,7 @@ test('labels paint above waiting links and beams under data-colony-label with po
     assert.equal(textOf(btn), expectedLabel)
   }
 
-  // Condition 4: <title> tooltip inside [data-colony-cell="thread-0"] keeps the full untruncated title.
+  // Condition 4: <title> tooltip inside the first job cell keeps the full untruncated title.
   assert.match(textOf(requireEl(cell0, 'title')), new RegExp(`^${fullTitle} · 1/1 done`))
 })
 
@@ -1552,7 +1534,7 @@ test('every cell has a keyboard-accessible native button opening its card, ignor
   }
   const { pane } = await openGraph({ members, plan })
 
-  for (const id of ['hub', 'thread-0', 'thread-1']) {
+  for (const id of ['hub', 'job:Accessibility and edge cases', 'job:Colony map']) {
     const btn = requireEl(pane, `[data-colony-cell-btn="${id}"]`)
     assert.equal(btn.tagName, 'BUTTON')
     assert.equal(btn.getAttribute('type'), 'button')
@@ -1561,15 +1543,16 @@ test('every cell has a keyboard-accessible native button opening its card, ignor
   }
   assert.equal(absent(pane, '[data-colony-card]'), true)
 
-  const t0Btn = requireEl(pane, '[data-colony-cell-btn="thread-0"]')
+  const t0Btn = requireEl(pane, '[data-colony-cell-btn="job:Accessibility and edge cases"]')
   await click(t0Btn)
   assert.equal(t0Btn.getAttribute('aria-pressed'), 'true')
 
-  const card = requireEl(pane, '[data-colony-card="thread-0"]')
+  const card = requireEl(pane, '[data-colony-card="job:Accessibility and edge cases"]')
   const cardText = textOf(card)
   assert.match(cardText, /Accessibility and edge cases/)
   assert.match(cardText, /1 of 2 done/)
-  assert.match(cardText, /Keyboard focus everywhere/)
+  // A job cell has no thread goal: the Plan thread goal stays in the Overview.
+  assert.doesNotMatch(cardText, /Keyboard focus everywhere/)
   assert.match(cardText, /@impl-1/)
   assert.match(cardText, /Patch focus ring/)
   assert.match(cardText, /Patched focus ring/)
@@ -1590,7 +1573,7 @@ test('every cell has a keyboard-accessible native button opening its card, ignor
     card.dispatchEvent(esc)
   })
   assert.equal(esc.defaultPrevented, false)
-  assert.equal(absent(pane, '[data-colony-card="thread-0"]'), false)
+  assert.equal(absent(pane, '[data-colony-card="job:Accessibility and edge cases"]'), false)
 
   // Close with the ✕ button.
   await click(button(card, '✕'))
@@ -1606,8 +1589,8 @@ test('every cell has a keyboard-accessible native button opening its card, ignor
   // pt-BR card wording: Aguardando @impl-1 and translated status words.
   await cleanup()
   const { pane: panePt } = await openGraph({ members, plan }, { language: 'pt-BR' })
-  await click(requireEl(panePt, '[data-colony-cell-btn="thread-0"]'))
-  const ptCardText = textOf(requireEl(panePt, '[data-colony-card="thread-0"]'))
+  await click(requireEl(panePt, '[data-colony-cell-btn="job:Accessibility and edge cases"]'))
+  const ptCardText = textOf(requireEl(panePt, '[data-colony-card="job:Accessibility and edge cases"]'))
   assert.match(ptCardText, /Aguardando @impl-1/)
   assert.match(ptCardText, /Em revisão/)
   assert.match(ptCardText, /Concluído/)

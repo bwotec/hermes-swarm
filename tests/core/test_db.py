@@ -14,13 +14,13 @@ import tempfile
 import threading
 import unittest
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from swarm_board.core.board import SwarmBoard
-from swarm_board.core.db import _SCHEMA_V1_STATEMENTS, SCHEMA_VERSION, SwarmDB
+from swarm_board.core.db import _SCHEMA_V1_STATEMENTS, SCHEMA_VERSION, SwarmDB, _sleep_backoff
 from swarm_board.core.models import (
     COORDINATOR_NAME,
     BusyTimeoutError,
@@ -30,7 +30,23 @@ from swarm_board.core.models import (
     SwarmSpec,
 )
 
-EXPECTED_TABLES = frozenset({"swarms", "members", "member_runs", "messages", "cursors", "audit_events"})
+EXPECTED_TABLES = frozenset(
+    {
+        "swarms",
+        "members",
+        "member_runs",
+        "messages",
+        "cursors",
+        "audit_events",
+        "thread_events",
+        "plan_keys",
+        "decisions",
+        "decision_images",
+        "read_receipts",
+        "post_keys",
+        "post_pictures",
+    }
+)
 _SETS_JOURNAL_MODE = re.compile(r"journal_mode\s*=", re.IGNORECASE)
 
 
@@ -188,7 +204,7 @@ class TestJournalPolicy(unittest.TestCase):
 
         self.assertEqual([m.text for m in page.messages], ["before", "after"])
         health = board.inspect_health()
-        self.assertEqual((health.journal_mode, health.user_version), ("wal", 3))
+        self.assertEqual((health.journal_mode, health.user_version), ("wal", 10))
         self.assertEqual(board.db.read(_table_names), EXPECTED_TABLES)
 
     def test_prune_works_in_delete_mode(self) -> None:
@@ -328,7 +344,7 @@ class TestSwarmDBLifecycle(unittest.TestCase):
         self.assertFalse(nested_dir.exists())
         self.assertFalse(db_path.exists())
 
-    def test_first_open_initializes_wal_fk_version_six_tables_and_0600_perms(self) -> None:
+    def test_first_open_initializes_wal_fk_version_thirteen_tables_and_0600_perms(self) -> None:
         db_path = self.root / "profile-a" / "swarm.db"
         db = SwarmDB(db_path)
 
@@ -343,7 +359,7 @@ class TestSwarmDBLifecycle(unittest.TestCase):
         self.assertEqual(health.journal_mode, "wal")
         self.assertTrue(health.foreign_keys)
         self.assertEqual(health.user_version, SCHEMA_VERSION)
-        self.assertEqual(health.user_version, 3)
+        self.assertEqual(health.user_version, 10)
         self.assertEqual(health.active_swarms, 0)
         self.assertEqual(health.total_swarms, 0)
 
@@ -475,17 +491,28 @@ class TestSwarmDBLifecycle(unittest.TestCase):
         t_a.start()
         self.assertTrue(in_hook.wait(timeout=2.0))
 
-        t_b = threading.Thread(target=_run_b)
-        t_b.start()
-        # Give writer B a brief moment to contend on BEGIN IMMEDIATE while A holds lock
-        threading.Event().wait(0.08)
-        release_hook.set()
+        # Writer B finds the store busy while A holds the lock: only then may A commit.
+        b_was_busy = threading.Event()
 
-        t_a.join(timeout=5.0)
-        t_b.join(timeout=5.0)
+        def _busy(attempt: int) -> None:
+            b_was_busy.set()
+            _sleep_backoff(attempt)
+
+        with mock.patch("swarm_board.core.db._sleep_backoff", _busy):
+            t_b = threading.Thread(target=_run_b)
+            t_b.start()
+            retried = b_was_busy.wait(timeout=5.0)
+            release_hook.set()
+            t_a.join(timeout=5.0)
+            t_b.join(timeout=5.0)
+        self.assertTrue(retried, "writer B did not wait for writer A")
 
         self.assertEqual(errors, [])
-        self.assertEqual(results, ["a", "b"])
+        self.assertEqual(sorted(results), ["a", "b"])
+        # The order of the commits is in the store. The threads can write their results down in either order.
+        with closing(sqlite3.connect(db_path)) as conn:
+            rows = conn.execute("SELECT action FROM audit_events ORDER BY id").fetchall()
+        self.assertEqual(rows, [("tx_a",), ("tx_b",)])
 
     def test_exhausted_busy_retries_raises_busy_timeout_error(self) -> None:
         db_path = self.root / "locked.db"

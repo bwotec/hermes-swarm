@@ -40,7 +40,7 @@ async function assertGone(env, pane, notice = /was not found/) {
     if (!hasButton(pane, tab)) continue
     await click(button(pane, tab))
     assert.doesNotMatch(textOf(pane), /alpha goal|alpha-only|swarm_created/)
-    for (const label of ['Copy to composer', 'Copy JSON']) if (hasButton(pane, label)) await click(button(pane, label))
+    for (const label of ['Copy to composer', 'Copy JSON (private)', 'Copy diagnostics']) if (hasButton(pane, label)) await click(button(pane, label))
   }
   const copied = [...env.fake.composerInserts.map((c) => c.text), ...env.fake.clipboard].join('\n')
   assert.doesNotMatch(copied, /alpha goal|alpha-only|swarm_created|Alpha/)

@@ -19,7 +19,7 @@ Attribution and licensing notes for the Colony artwork in `docs/media/` (`card.j
 
 ## Interface screenshots
 
-- **Screenshots** (`swarms-list-status-chip.png`, `tab-overview.png`, `tab-board.png`, `tab-members.png`, `tab-graph-replay.png`, `tab-raw.png`, and `settings-member-models.png`, each with a `-light.png` twin) are the maintainer's own captures of the plugin interface in Hermes Desktop, in the dark and light themes, showing fictional data only, and are licensed under the MIT License (`LICENSE`).
+- **Screenshots** (`swarms-list-status-chip.png`, `tab-overview.png`, `tab-board.png`, `tab-decisions.png`, `tab-members.png`, `tab-graph-replay.png`, `tab-raw.png`, and `settings-member-models.png`, each with a `-light.png` twin) are the maintainer's own captures of the plugin interface in a Desktop test harness, in the dark and light themes, showing fictional data only, and are licensed under the MIT License (`LICENSE`).
 
 ## Demo loop
 

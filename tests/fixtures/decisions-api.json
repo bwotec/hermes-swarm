@@ -1,0 +1,158 @@
+{
+  "list": {
+    "swarm_id": "sw1",
+    "rev": 41,
+    "lead_session_id": "lead-session",
+    "state": "active",
+    "note_max_chars": 4000,
+    "decisions": [
+      {
+        "n": 1,
+        "id": "D1",
+        "status": "answered",
+        "rev": 1,
+        "title": "Keep the old export format?",
+        "summary": "Two scripts still read the old file.",
+        "recommendation": { "option": "A", "why": "Nothing breaks while the scripts move." },
+        "options": [
+          { "key": "A", "label": "Keep it for one release", "consequence": "Both formats are written until the next release." },
+          { "key": "B", "label": "Remove it now", "consequence": "The two scripts stop until someone updates them." }
+        ],
+        "has_details": false,
+        "evidence": [],
+        "guard": null,
+        "blocks": null,
+        "ask_seq": 2,
+        "answer": { "choice": "B", "followed_recommendation": false, "note": "I will fix the scripts today." },
+        "answer_seq": 6,
+        "answered_at": 1800000300,
+        "withdrawn_at": null,
+        "withdraw_reason": null,
+        "lead_read": true,
+        "created_at": 1800000060,
+        "updated_at": 1800000300
+      },
+      {
+        "n": 2,
+        "id": "D2",
+        "status": "withdrawn",
+        "rev": 1,
+        "title": "Rename the config key?",
+        "summary": "The new name reads better.",
+        "recommendation": { "option": "B", "why": "A rename costs every user a change." },
+        "options": [
+          { "key": "A", "label": "Rename it", "consequence": "Every install edits its config once." },
+          { "key": "B", "label": "Leave it", "consequence": "The name stays unclear." }
+        ],
+        "has_details": false,
+        "evidence": [],
+        "guard": null,
+        "blocks": null,
+        "ask_seq": 3,
+        "answer": null,
+        "answer_seq": null,
+        "answered_at": null,
+        "withdrawn_at": 1800000360,
+        "withdraw_reason": "The key is gone from the plan.",
+        "lead_read": false,
+        "created_at": 1800000090,
+        "updated_at": 1800000360
+      },
+      {
+        "n": 3,
+        "id": "D3",
+        "status": "open",
+        "rev": 2,
+        "title": "Install the new build on the main profile?",
+        "summary": "The store moves to a new schema, and older builds cannot open it again.",
+        "recommendation": { "option": "A", "why": "The backup is ready and the tests pass." },
+        "options": [
+          { "key": "A", "label": "Install today", "consequence": "The dashboard restarts once." },
+          { "key": "B", "label": "Wait for the weekend", "consequence": "The new tab stays unavailable until then." },
+          { "key": "C", "label": "Try it on a copy first", "consequence": "One more day of work, no risk to the store." }
+        ],
+        "has_details": true,
+        "evidence": [
+          { "kind": "link", "ref": "https://example.invalid/issues/554", "caption": "Issue 554" },
+          { "kind": "post", "ref": 4, "caption": "Backup report" }
+        ],
+        "guard": { "kind": "install", "note": "The installer shows its own prompt." },
+        "blocks": "the v1.5 release",
+        "ask_seq": 5,
+        "answer": null,
+        "answer_seq": null,
+        "answered_at": null,
+        "withdrawn_at": null,
+        "withdraw_reason": null,
+        "lead_read": false,
+        "created_at": 1800000120,
+        "updated_at": 1800000400
+      }
+    ]
+  },
+  "list_unchanged": { "swarm_id": "sw1", "rev": 41, "unchanged": true },
+  "details": { "n": 3, "rev": 2, "markdown": "## What changes\n\nThe store gets two new tables." },
+  "context_request": {
+    "batch": "0b8a5a0e-54a2-4f0f-8d5e-6c1f0f7f9a21",
+    "items": [
+      { "n": 1, "rev": 1, "choice": "context", "wants": ["explain", "today", "compare", "video"], "note": "What changes for me?" }
+    ]
+  },
+  "context_response": {
+    "batch": "0b8a5a0e-54a2-4f0f-8d5e-6c1f0f7f9a21",
+    "answer_seq": null,
+    "replayed": false,
+    "results": [{ "n": 1, "result": "requested" }]
+  },
+  "discard_request": {
+    "batch": "3d2f9c1e-7b64-4a53-9e0b-1f5a8c7d2e46",
+    "items": [{ "n": 1, "rev": 1, "choice": "discard", "note": "The screen is going away." }]
+  },
+  "discard_response": {
+    "batch": "3d2f9c1e-7b64-4a53-9e0b-1f5a8c7d2e46",
+    "answer_seq": 3,
+    "replayed": false,
+    "results": [{ "n": 1, "result": "answered" }]
+  },
+  "check_request": {
+    "batch": "9c4e7b12-0d35-4e8a-a6f1-2b7d5c80e913",
+    "items": [
+      { "n": 1, "rev": 1, "choice": "check" },
+      { "n": 2, "rev": 1, "choice": "check" }
+    ]
+  },
+  "check_response": {
+    "batch": "9c4e7b12-0d35-4e8a-a6f1-2b7d5c80e913",
+    "answer_seq": null,
+    "replayed": false,
+    "results": [
+      { "n": 1, "result": "requested" },
+      { "n": 2, "result": "withdrawn" }
+    ]
+  },
+  "check_field": { "rev": 1, "seq": 9, "asked_at": 1800000500, "result": "holds", "note": "The code is the same.", "checked_at": 1800000700, "lead_read": true },
+  "send_request": {
+    "batch": "6f1f3c52-2f0a-4f43-9a51-0d6a8f0b7c11",
+    "items": [
+      { "n": 3, "rev": 2, "choice": "A" },
+      { "n": 4, "rev": 1, "choice": "other", "note": "Ask me again on Monday." }
+    ]
+  },
+  "send_response": {
+    "batch": "6f1f3c52-2f0a-4f43-9a51-0d6a8f0b7c11",
+    "answer_seq": 9,
+    "replayed": false,
+    "results": [
+      { "n": 3, "result": "answered" },
+      { "n": 4, "result": "withdrawn" }
+    ]
+  },
+  "send_results": ["answered", "already_answered", "withdrawn", "changed", "not_found"],
+  "send_errors": {
+    "400": { "detail": { "code": "bad_request", "message": "choice must be one of the option keys" } },
+    "404": { "detail": { "code": "not_found", "message": "Swarm 'sw1' not found" } },
+    "409": { "detail": { "code": "conflict", "message": "Swarm 'sw1' is not active" } },
+    "503": { "detail": { "code": "db_unavailable", "message": "The Swarm database is busy" } }
+  },
+  "summary_field": { "open_decisions": 1 }
+}

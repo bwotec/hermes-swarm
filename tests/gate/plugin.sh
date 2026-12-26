@@ -32,11 +32,51 @@ esac
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 scratch="$(mktemp -d "$TMPDIR_REAL/plugin-gate.XXXXXX")"
 active_child=""
+other_check=""
+
+descendants() {
+  local child
+  for child in $(pgrep -P "$1"); do
+    printf '%s\n' "$child"
+    descendants "$child"
+  done
+}
+
+# Stop a check: SIGTERM lets it clean up for 10 s, then its whole process tree is killed.
+# The tree is read first, because a child in its own session loses its parent on the way.
+stop_check() {
+  local pid="$1" tree waited=0
+  kill -0 "$pid" 2>/dev/null || return 0
+  tree="$(descendants "$pid")"
+  kill -TERM "$pid" 2>/dev/null || true
+  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 100 ]; do
+    sleep 0.1
+    waited=$(( waited + 1 ))
+  done
+  # shellcheck disable=SC2046,SC2086
+  kill -KILL $tree $(descendants "$pid") "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+# Wait for a running check to write a marker file. A check that does not write it in time is stopped.
+await_marker() {
+  local pid="$1" marker="$2" tenths="$3" waited=0
+  while [ ! -f "$marker" ] && kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$tenths" ]; do
+    sleep 0.1
+    waited=$(( waited + 1 ))
+  done
+  [ -f "$marker" ] && return 0
+  stop_check "$pid"
+  return 1
+}
 
 cleanup() {
-  if [ -n "$active_child" ] && kill -0 "$active_child" 2>/dev/null; then
-    kill -TERM "$active_child" 2>/dev/null || true
-    wait "$active_child" 2>/dev/null || true
+  if [ -n "$other_check" ]; then
+    kill -TERM "$other_check" 2>/dev/null || true
+    wait "$other_check" 2>/dev/null || true
+  fi
+  if [ -n "$active_child" ]; then
+    stop_check "$active_child"
   fi
   if [ -n "${scratch:-}" ]; then
     case "$scratch" in
@@ -91,17 +131,36 @@ make_plugin_copy() {
   done
 }
 
-list_default_check_dirs() {
-  find /var/tmp -maxdepth 1 -mindepth 1 -name 'swarm-board-plugin-check.*' 2>/dev/null | LC_ALL=C sort
+# A mktemp that records every path it creates, so a case judges only the folders of its own run.
+mktemp_bin="$scratch/mktemp-bin"
+mktemp_log="$scratch/mktemp.log"
+mkdir -p "$mktemp_bin"
+{
+  printf '%s\n' '#!/bin/sh'
+  printf 'made="$(%q "$@")" || exit $?\n' "$(command -v mktemp)"
+  printf 'printf "%%s\\n" "$made" | tee -a %q\n' "$mktemp_log"
+} > "$mktemp_bin/mktemp"
+chmod +x "$mktemp_bin/mktemp"
+
+# Print the recorded paths that still exist.
+recorded_left() {
+  local made
+  while IFS= read -r made; do
+    [ -e "$made" ] && printf '%s\n' "$made"
+  done < "$mktemp_log"
 }
 
-new_default_check_dirs() {
-  local before="$1"
-  local after="$2"
-  LC_ALL=C comm -13 \
-    <( [ -n "$before" ] && printf '%s\n' "$before" ) \
-    <( [ -n "$after" ] && printf '%s\n' "$after" )
-}
+# Another standalone check on this host, for the whole suite: a process that names a default
+# check folder, and a new folder every 0.3 s. No case may count either of them.
+bash -c '
+  trap "rm -rf \"\$folder\"; exit" TERM
+  while kill -0 "$PPID" 2>/dev/null; do
+    folder="$(mktemp -d /var/tmp/swarm-board-plugin-check.XXXXXX)"
+    HERMES_HOME="$folder" sleep 0.3
+    rm -rf "$folder"
+  done
+' &
+other_check=$!
 
 find_procs_referencing() {
   local needle="$1"
@@ -200,19 +259,21 @@ case1_name="case 1: exact copy passes with default mktemp home"
 if [ ! -x "$exact_copy/scripts/check-plugin.sh" ]; then
   fail_case "$case1_name" "scripts/check-plugin.sh is missing or not executable"
 else
-  before_dirs="$(list_default_check_dirs)"
-  out="$(env -u SWARM_BOARD_CHECK_HOME -u HERMES_HOME "$exact_copy/scripts/check-plugin.sh" 2>&1)"
+  : > "$mktemp_log"
+  out="$(env -u SWARM_BOARD_CHECK_HOME -u HERMES_HOME PATH="$mktemp_bin:$PATH" "$exact_copy/scripts/check-plugin.sh" 2>&1)"
   rc=$?
-  after_dirs_now="$(list_default_check_dirs)"
-  leaked_now="$(new_default_check_dirs "$before_dirs" "$after_dirs_now")"
-  procs_now="$(find_procs_referencing "swarm-board-plugin-check.")"
+  default_home="$(grep '^/var/tmp/swarm-board-plugin-check\.' "$mktemp_log")"
+  leaked_now="$(recorded_left)"
+  procs_now="$(find_procs_referencing "$default_home")"
   sleep 5
-  after_dirs_later="$(list_default_check_dirs)"
-  leaked_later="$(new_default_check_dirs "$before_dirs" "$after_dirs_later")"
-  procs_later="$(find_procs_referencing "swarm-board-plugin-check.")"
+  leaked_later="$(recorded_left)"
+  procs_later="$(find_procs_referencing "$default_home")"
 
   case1_issues=""
   case1_detail="$out"
+  if [ "$(grep -c . <<< "$default_home")" -ne 1 ]; then
+    case1_issues="expected one default mktemp home, got '$default_home'"
+  fi
   if printf '%s\n' "$out" | grep -Fq "rm: cannot remove"; then
     case1_issues="${case1_issues:+${case1_issues}; }rm: cannot remove in output"
   fi
@@ -223,7 +284,7 @@ leaked (now): ${leaked_now:-<none>}
 leaked (+5s): ${leaked_later:-<none>}"
   fi
   if [ -n "$procs_now" ] || [ -n "$procs_later" ]; then
-    case1_issues="${case1_issues:+${case1_issues}; }live process references swarm-board-plugin-check."
+    case1_issues="${case1_issues:+${case1_issues}; }live process references $default_home"
     case1_detail="${case1_detail}
 procs (now):
 ${procs_now:-<none>}
@@ -421,7 +482,7 @@ else
   case3_cwd="$scratch/case3-cwd"
   mkdir -p "$case3_home" "$case3_cwd"
   case3_err=""
-  before_c3="$(list_default_check_dirs)"
+  : > "$mktemp_log"
 
   check_refused_home() {
     local label="$1"
@@ -429,7 +490,7 @@ else
     local use_home="$3"
     local expected_line="FAIL  plugin check home: $bad_home"
     local out rc
-    out="$(cd "$case3_cwd" && env -u HERMES_HOME HOME="$use_home" SWARM_BOARD_CHECK_HOME="$bad_home" "$exact_copy/scripts/check-plugin.sh" 2>&1)"
+    out="$(cd "$case3_cwd" && env -u HERMES_HOME HOME="$use_home" PATH="$mktemp_bin:$PATH" SWARM_BOARD_CHECK_HOME="$bad_home" "$exact_copy/scripts/check-plugin.sh" 2>&1)"
     rc=$?
     if [ "$rc" -ne 1 ]; then
       case3_err="$label: expected exit 1, got rc=$rc ($out)"
@@ -449,16 +510,15 @@ else
     && check_refused_home 'empty' "" "$case3_home" \
     && check_refused_home 'dotdot' "/var/tmp/../swarm-board-escape" "$case3_home"
 
-  after_c3="$(list_default_check_dirs)"
-  leaked_c3="$(new_default_check_dirs "$before_c3" "$after_c3")"
+  made_c3="$(cat "$mktemp_log")"
   if [ -n "$case3_err" ]; then
     fail_case "$case3_name" "$case3_err"
   elif [ -e "$case3_home/.hermes" ]; then
     fail_case "$case3_name" "refused \$HOME/.hermes path was created"
   elif [ -e "$case3_cwd/rel-hermes-home" ] || [ -e "$exact_copy/rel-hermes-home" ]; then
     fail_case "$case3_name" "refused relative path was created"
-  elif [ -n "$leaked_c3" ]; then
-    fail_case "$case3_name" "refused run created temp dir: $leaked_c3"
+  elif [ -n "$made_c3" ]; then
+    fail_case "$case3_name" "refused run created temp dir: $made_c3"
   else
     pass_case "$case3_name"
   fi
@@ -565,16 +625,10 @@ dst.write_text(
     "$copy_5/scripts/check-plugin.sh" >"$term_out" 2>&1 &
   active_child=$!
 
-  waited=0
-  while [ ! -f "$marker_file" ] && kill -0 "$active_child" 2>/dev/null && [ "$waited" -lt 600 ]; do
-    sleep 0.1
-    waited=$(( waited + 1 ))
-  done
-
-  if [ ! -f "$marker_file" ]; then
-    wait "$active_child" 2>/dev/null || true
+  if ! await_marker "$active_child" "$marker_file" 600; then
     active_child=""
-    fail_case "$case5_name" "validate probe did not start before exit/timeout" "$(cat "$term_out" 2>/dev/null || true)"
+    fail_case "$case5_name" "validate probe did not start before exit/timeout" "$(cat "$term_out" 2>/dev/null || true)
+processes left: $(find_procs_referencing "$shared_parent")"
   else
     entries_during="$(dir_entries "$shared_parent")"
     kill -TERM "$active_child" 2>/dev/null || true
@@ -612,6 +666,48 @@ ${rm_shared_procs_after}"
         pass_case "$case5_name"
       fi
     fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Case 7: a check that never reaches its probe is stopped with its whole process tree
+# ---------------------------------------------------------------------------
+case7_name="case 7: a stalled check is stopped with its process tree"
+stall_dir="$scratch/stall"
+stall_started="$scratch/stall-started"
+mkdir -p "$stall_dir" "$scratch/stall-bin"
+cat > "$scratch/stall-bin/hermes" <<EOF
+#!/bin/bash
+trap '' TERM
+setsid sleep 300 &
+echo started > "$stall_started"
+wait
+EOF
+chmod +x "$scratch/stall-bin/hermes"
+env -u HERMES_HOME PATH="$scratch/stall-bin:$PATH" SWARM_BOARD_CHECK_HOME="$stall_dir/hermes-home" \
+  "$exact_copy/scripts/check-plugin.sh" >"$scratch/stall.out" 2>&1 &
+active_child=$!
+if ! await_marker "$active_child" "$stall_started" 600; then
+  active_child=""
+  fail_case "$case7_name" "the stand-in hermes never ran" "$(cat "$scratch/stall.out")"
+else
+  procs_before="$(find_procs_referencing "$stall_dir")"
+  stop_from=$SECONDS
+  await_marker "$active_child" "$scratch/never-written" 10
+  stall_rc=$?
+  stop_seconds=$(( SECONDS - stop_from ))
+  active_child=""
+  procs_after="$(find_procs_referencing "$stall_dir")"
+  if [ "$(grep -c 'sleep 300' <<< "$procs_before")" -ne 1 ]; then
+    fail_case "$case7_name" "expected one child in its own session before the stop" "$procs_before"
+  elif [ "$stall_rc" -eq 0 ]; then
+    fail_case "$case7_name" "a probe that never started was reported as started"
+  elif [ "$stop_seconds" -gt 30 ]; then
+    fail_case "$case7_name" "stopping took $stop_seconds s"
+  elif [ -n "$procs_after" ]; then
+    fail_case "$case7_name" "a process outlived the stop" "$procs_after"
+  else
+    pass_case "$case7_name"
   fi
 fi
 

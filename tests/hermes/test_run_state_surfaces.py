@@ -65,8 +65,9 @@ class TestRunStateSurfaces(CliCase):
 
     def test_status_surfaces_report_member_rule(self) -> None:
         self.seed_pair("Status")
-        admin = self.call_lead("swarm_admin", {"action": "status"}, "Status")
-        read = self.call_lead("swarm_read", {"status": True}, "Status")
+        full = {"action": "status", "detail": "full"}
+        admin = self.call_lead("swarm_admin", full, "Status")
+        read = self.call_lead("swarm_read", full, "Status")
         self.assertTrue(admin["ok"] and read["ok"])
         want = {"coordinator": "run_active", "impl-1": "run_unconfirmed", "impl-2": "run_active"}
         for rows in (admin["roster"], read["status"]["roster"]):
@@ -118,11 +119,11 @@ class TestRunStateSurfaces(CliCase):
             self.start(sid, name)
         self.ctx.clock.advance(300)
         self.start(s2, "impl-4")
-        self.ctx.clock.advance(60)
-        self.assertEqual(self.health().get("unconfirmed_runs"), 0)
-        self.ctx.set_setting("stall_minutes", 2)
+        self.ctx.clock.advance(600)
+        self.assertEqual(self.health().get("unconfirmed_runs"), 3)
+        self.ctx.set_setting("stall_minutes", 11)
         body = self.health()
-        self.assertEqual((body["config"]["stall_minutes"], body.get("unconfirmed_runs")), (2, 3))
+        self.assertEqual((body["config"]["stall_minutes"], body.get("unconfirmed_runs")), (11, 0))
 
     def test_doctor_unconfirmed_runs_zero_and_nonzero_guidance(self) -> None:
         def check(count: int) -> None:
@@ -131,10 +132,11 @@ class TestRunStateSurfaces(CliCase):
             self.assertIn(f"Unconfirmed Runs in active Swarms: {count}", res.out.splitlines())
             self.assertNotIn("hermes swarm-board close", res.out)
             if count:
-                want = ('delegate_task(action="continue", ...)', "Lead session", "swarm_admin kill")
+                want = ('delegate_task(action="list") once', "Lead session", "an empty list closes nothing")
                 self.assertTrue(all(tok in res.out for tok in want), res.out)
             else:
                 self.assertTrue("delegate_task" not in res.out and "swarm_admin kill" not in res.out)
+                self.assertNotIn("empty list", res.out)
 
         check(0)
         self.assertEqual(self.cli_json("doctor").get("unconfirmed_runs"), 0)
@@ -152,6 +154,7 @@ class TestRunStateSurfaces(CliCase):
         self.post(sid, "coordinator", "@impl-1 check in")
         self.board().read_messages(sid, reader="impl-1", query=ReadQuery(limit=100))
         self.ctx.clock.advance(3 * 10 * 60)
+        self.pre_llm("RO")  # the begin of a turn is written once; every read below writes nothing
         before = self.dump_db()
         for table in (b"member_runs", b"messages", b"cursors"):
             self.assertIn(b'INSERT INTO "' + table + b'"', before)

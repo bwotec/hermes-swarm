@@ -311,6 +311,7 @@ class TestClosedSwarmLead(_BoardCase):
         self.start("impl-1")
         self.board.close_swarm(self.swarm.id)
         self.assertEqual(self.status_of("impl-1"), ("working", "run_active"))
+        self.assertEqual(self.lead_row(), ("idle", "swarm_closed", "running"))
 
     def test_active_swarm_lead_still_reads_working(self) -> None:
         self.run_to_done("impl-1")
@@ -440,11 +441,11 @@ class TestOnDemandStall(_BoardCase):
 
     def test_a_running_member_prevents_stall(self) -> None:
         self.start("impl-1")
-        # Past the 10-minute stall threshold, still inside the 3 * stall_minutes confirmation window.
-        self.clock.advance(20 * 60)
+        # Past the 10-minute stall threshold, still inside the 15 minutes of silence that a Run may have.
+        self.clock.advance(14 * 60)
         info = self.stall()
         self.assertFalse(info.stalled)
-        self.assertEqual(info.idle_seconds, 20 * 60)
+        self.assertEqual(info.idle_seconds, 14 * 60)
 
     def test_board_post_counts_as_activity(self) -> None:
         self.idle_after_runs()

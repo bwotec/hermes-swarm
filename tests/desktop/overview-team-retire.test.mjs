@@ -270,8 +270,8 @@ async function assertResetToUnfilteredAfterAlphaRetired(pane) {
 
   assert.deepEqual(
     await progressRowTitles(pane),
-    ['Alpha primary task', 'Beta completed task', 'Unowned follow-up'],
-    'Progress rows match exact unfiltered list including retired owner work',
+    ['Beta completed task', 'Alpha primary task', 'Unowned follow-up'],
+    'Progress rows match exact unfiltered list including retired owner work, newest finished first',
   )
 
   const threadIds = [...pane.querySelectorAll('[data-thread-card]')].map((el) => el.getAttribute('data-thread-card'))
@@ -487,7 +487,7 @@ for (const [language, copy] of [
       }),
     ]
 
-    const { pane } = await openOverview({ title: 'Billing retries', plan, posts, members }, { language })
+    const { env, pane } = await openOverview({ title: 'Billing retries', plan, posts, members }, { language })
 
     // No retired tiles, only live workers in Team row, and All trio excludes retired hues.
     assert.equal(absent(pane, '[data-team-tile="ret-1"]'), true, 'ret-1 has no Team tile')
@@ -505,16 +505,24 @@ for (const [language, copy] of [
     assert.equal(absent(pane, '[data-team-more]'), true, '250px fits 3 live workers without +N')
     assert.deepEqual(teamWorkerTileHandles(pane), ['live-1', 'live-2', 'live-3'])
 
-    // Width 180px -> slots=2 (All + 1 visible live tile + +N): +2 live hidden, never +4.
-    await ro.fireWidth(180)
+    // Width 120px -> 2 tiles in each of 2 rows (All + 3 live): retired workers still must not force +N.
+    await ro.fireWidth(120)
+    assert.equal(absent(pane, '[data-team-more]'), true, '120px fits 3 live workers in two rows')
+    assert.deepEqual(teamWorkerTileHandles(pane), ['live-1', 'live-2', 'live-3'])
+
+    // A fourth live worker (All + 2 visible live tiles + +N): +2 live hidden, never +4.
+    env.backend.setMembers('sw1', [...members, member('live-4', { status: 'working', run_state: 'running', rule: 'run_active' })])
+    await env.tick()
     const moreBtn = req(pane, '[data-team-more]')
     assert.match(textOf(moreBtn), /\+2\b/, '+N counts only hidden live workers (+2, not +4)')
     assert.match(moreBtn.getAttribute('aria-label') ?? '', copy.moreLabel)
+    env.backend.setMembers('sw1', members)
+    await env.tick()
 
     // Completed tasks of retired workers stay credited in Progress and Plan threads.
     assert.deepEqual(ringCounts(pane), { done: 3, review: 0, working: 2, total: 5 })
     assert.match(textOf(req(pane, '[data-overview-section="progress"]')), copy.progressSummary)
-    assert.deepEqual(await progressRowTitles(pane), ['Verify timeout caps', 'Audit retry logs', 'Document handoff'])
+    assert.deepEqual(await progressRowTitles(pane), ['Verify timeout caps', 'Document handoff', 'Audit retry logs'])
 
     const retiredThread = req(pane, '[data-thread-card="thread-1"]')
     assert.equal(textOf(retiredThread).includes('2/2'), true)
@@ -759,24 +767,27 @@ test('5d. focus on [data-team-more] moves to All when +N goes away and strip sta
     { author: 'alpha', text: 'Alpha active' },
     { author: 'beta', text: 'Beta active' },
     { author: 'gamma', text: 'Gamma active' },
+    { author: 'delta', text: 'Delta active' },
   ]
   const lead = member('coordinator', { role: 'coordinator', status: 'working', run_state: 'running', last_post_seq: 1 })
   const alpha = member('alpha', { status: 'working', run_state: 'running', last_post_seq: 2 })
   const beta = member('beta', { status: 'working', run_state: 'running', last_post_seq: 3 })
   const gamma = member('gamma', { status: 'working', run_state: 'running', last_post_seq: 4 })
-  const { env, pane } = await openOverview({ plan: { goal: 'Narrow overflow' }, posts, members: [lead, alpha, beta, gamma] })
+  const delta = member('delta', { status: 'working', run_state: 'running', last_post_seq: 5 })
+  const { env, pane } = await openOverview({ plan: { goal: 'Narrow overflow' }, posts, members: [lead, alpha, beta, gamma, delta] })
 
-  await ro.fireWidth(180)
+  await ro.fireWidth(120)
   const moreBtn = req(pane, '[data-team-more]')
   await focusEl(moreBtn)
   assert.equal(focusSummary(pane).more, true)
 
-  // Retire beta and gamma so 1 live worker stays and +N disappears while the strip remains.
+  // Retire beta, gamma and delta so 1 live worker stays and +N disappears while the strip remains.
   env.backend.setMembers('sw1', [
     lead,
     alpha,
     member('beta', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 80, last_post_seq: 3 }),
     member('gamma', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 85, last_post_seq: 4 }),
+    member('delta', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 86, last_post_seq: 5 }),
   ])
   await env.tick()
 
@@ -795,23 +806,26 @@ test('5e. focus on [data-team-more] moves to Team heading (tabIndex=-1) when +N 
     { author: 'alpha', text: 'Alpha active' },
     { author: 'beta', text: 'Beta active' },
     { author: 'gamma', text: 'Gamma active' },
+    { author: 'delta', text: 'Delta active' },
   ]
   const lead = member('coordinator', { role: 'coordinator', status: 'working', run_state: 'running', last_post_seq: 1 })
   const alpha = member('alpha', { status: 'working', run_state: 'running', last_post_seq: 2 })
   const beta = member('beta', { status: 'working', run_state: 'running', last_post_seq: 3 })
   const gamma = member('gamma', { status: 'working', run_state: 'running', last_post_seq: 4 })
-  const { env, pane } = await openOverview({ plan: { goal: 'Narrow strip hide' }, posts, members: [lead, alpha, beta, gamma] })
+  const delta = member('delta', { status: 'working', run_state: 'running', last_post_seq: 5 })
+  const { env, pane } = await openOverview({ plan: { goal: 'Narrow strip hide' }, posts, members: [lead, alpha, beta, gamma, delta] })
 
-  await ro.fireWidth(180)
+  await ro.fireWidth(120)
   await focusEl(req(pane, '[data-team-more]'))
   assert.equal(focusSummary(pane).more, true)
 
-  // All 3 workers retire -> both +N and the entire strip disappear.
+  // All 4 workers retire -> both +N and the entire strip disappear.
   env.backend.setMembers('sw1', [
     lead,
     member('alpha', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 80, last_post_seq: 2 }),
     member('beta', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 85, last_post_seq: 3 }),
     member('gamma', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 90, last_post_seq: 4 }),
+    member('delta', { status: 'done', run_state: 'killed', rule: 'member_killed', killed_at: T + 91, last_post_seq: 5 }),
   ])
   await env.tick()
 

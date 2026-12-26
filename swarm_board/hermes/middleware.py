@@ -8,8 +8,10 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from ..core import COORDINATOR_NAME, MemberRecord, member_models
-from .config import _mapping, _read_config, _setting, resolve_lead_model
+from ..core import COORDINATOR_NAME, BusyTimeoutError, MemberRecord, SwarmRecord, member_models
+from ..core.job_options import settled_option
+from . import lane_guard
+from .config import _mapping, _read_config, _setting, read_divides, resolve_lead_model
 from .hooks import MARKER_RE, _existing_board, _fail_open, _storage_scope, remember_settled_routes
 from .tools import resolve_caller
 
@@ -32,7 +34,7 @@ def register_route_middleware(ctx: Any) -> bool:
         if not callable(registrar):
             _STATE["missing"] = True
             return False
-        registrar("tool_request", _fail_open("tool_request", lambda **p: _apply_member_route(ctx, p)))
+        registrar("tool_request", _fail_open("tool_request", lambda **p: apply_request(ctx, p)))
     except Exception:
         logger.debug("swarm-board tool_request middleware registration failed; ignored", exc_info=True)
         _STATE["missing"] = True
@@ -69,7 +71,7 @@ def _task_markers(tasks: list[Any]) -> dict[int, tuple[str, str]]:
 
 def _resolve_target(
     mode_route: member_models.MemberRoute,
-    delegation: Mapping[str, Any],
+    delegation: member_models.RouteMap,
     lead_model: str | None,
     raw_option: Any,
     member: MemberRecord,
@@ -82,7 +84,7 @@ def _resolve_target(
         if candidate is None:
             continue
         res = member_models.resolve_member_route(
-            mode_route.mode, delegation, lead_model, candidate, member=member.name
+            mode_route.mode, delegation, lead_model, settled_option(delegation, candidate), member=member.name
         )
         if res.effective_mode == "routes" and res.reason == "route" and res.option is not None:
             return res.option
@@ -93,7 +95,7 @@ def _rewrite_task(
     item: Any,
     member: MemberRecord | None,
     mode_route: member_models.MemberRoute,
-    delegation: Mapping[str, Any],
+    delegation: member_models.RouteMap,
     lead_model: str | None,
 ) -> tuple[Any, str | None, str | None]:
     if member is None or not isinstance(item, Mapping):
@@ -136,25 +138,45 @@ def _format_reason(mode: str, effective_mode: str, changes: list[str]) -> str:
 
 def _active_members(
     ctx: Any, payload: Mapping[str, Any], markers: Mapping[int, tuple[str, str]]
-) -> tuple[str, dict[str, MemberRecord], str] | None:
+) -> tuple[SwarmRecord, dict[str, MemberRecord], str] | None:
+    """The Swarm of the caller, the Members that it may start, and its session."""
     caller = resolve_caller(ctx, payload)
-    if caller.is_child or not caller.session_id:
+    if not caller.session_id:
         return None
     board = _existing_board(ctx)
-    swarm = board.get_active_swarm_for_lead(caller.session_id) if board is not None else None
-    if board is None or swarm is None or not any(sid == swarm.id for sid, _ in markers.values()):
+    if board is None:
         return None
-    members = {
-        m.name: m for m in board.list_members(swarm.id) if m.killed_at is None and m.role != COORDINATOR_NAME
-    }
+    if caller.is_child:
+        lane = board.lane_of(caller.task_id)
+        if lane is None:
+            return None
+        swarm, roster = lane[0], list(lane[1].values())
+    else:
+        led = board.get_active_swarm_for_lead(caller.session_id)
+        if led is None or not any(sid == led.id for sid, _ in markers.values()):
+            return None
+        swarm, roster = led, list(board.list_members(led.id))
+    members = {m.name: m for m in roster if m.killed_at is None and m.role != COORDINATOR_NAME}
     if not any(sid == swarm.id and name in members for sid, name in markers.values()):
         return None
-    return swarm.id, members, caller.session_id
+    return swarm, members, caller.session_id
+
+
+def apply_request(ctx: Any, payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The text of the plugin in the calls of a producer to its checkers, then the route of each Member."""
+    if payload.get("tool_name") != "delegate_task":
+        return None
+    try:
+        whole = lane_guard.fill(ctx, payload)
+    except BusyTimeoutError:
+        return None if read_divides(ctx) else _apply_member_route(ctx, payload)
+    if whole is None:
+        return _apply_member_route(ctx, payload)
+    routed = _apply_member_route(ctx, {**payload, "args": whole})
+    return routed or {"args": whole, "source": SOURCE, "reason": "The task text of the plugin"}
 
 
 def _apply_member_route(ctx: Any, payload: Mapping[str, Any]) -> dict[str, Any] | None:
-    if payload.get("tool_name") != "delegate_task":
-        return None
     args = payload.get("args")
     tasks = _spawn_tasks(args)
     markers = _task_markers(tasks) if tasks is not None else {}
@@ -166,17 +188,19 @@ def _apply_member_route(ctx: Any, payload: Mapping[str, Any]) -> dict[str, Any] 
     raw_config = _read_config(ctx)
     if not raw_config:
         return None
-    swarm_id, members, session_id = active
-    delegation = _mapping(raw_config.get("delegation"))
+    swarm, members, session_id = active
+    swarm_id = swarm.id
+    delegation = member_models.route_map(_mapping(raw_config.get("delegation")))
     raw_mode = _setting(ctx, "member_models", member_models.DEFAULT_MODE)
     mode = raw_mode if isinstance(raw_mode, str) else member_models.DEFAULT_MODE
     scope = _storage_scope(ctx)
-    lead_model = resolve_lead_model(scope, session_id, raw_config.get("model"))
+    lead_model = resolve_lead_model(scope, swarm.lead_session_id, raw_config.get("model"))
     mode_route = member_models.resolve_member_route(mode, delegation, lead_model)
     member_counts = Counter(
         tagged[1] for tagged in markers.values() if tagged[0] == swarm_id and tagged[1] in members
     )
     settled: dict[str, str | None] = {}
+    models: dict[str, str | None] = {}
     ambiguous: list[str] = []
     new_tasks: list[Any] = []
     changes: list[str] = []
@@ -190,10 +214,11 @@ def _apply_member_route(ctx: Any, payload: Mapping[str, Any]) -> dict[str, Any] 
         if member is not None:
             if member_counts[member.name] == 1:
                 settled[member.name] = target
+                models[member.name] = member_models.configured_model(delegation, target)
             elif member.name not in ambiguous:
                 ambiguous.append(member.name)
     if settled or ambiguous:
-        remember_settled_routes(scope, session_id, swarm_id, settled, discard=ambiguous)
+        remember_settled_routes(scope, session_id, swarm_id, settled, discard=ambiguous, models=models)
     if not changes:
         return None
     assert isinstance(args, Mapping)

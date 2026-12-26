@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { button, cleanup, click, member, memberRow, openPane, setup } from './harness.mjs'
+import { antOf, button, cleanup, click, member, openPane, setup } from './harness.mjs'
 
 afterEach(cleanup)
 
@@ -17,7 +17,6 @@ const roster = [
   member('old-1', { status: 'done', run_state: 'killed' }),
 ]
 
-const antOf = (pane, name) => memberRow(pane, name)?.querySelector('[data-ant]') ?? null
 const attr = (pane, name, key) => antOf(pane, name)?.getAttribute(key) ?? null
 const walkers = (env) => env.liveIntervals().filter((timer) => timer.ms === 250).length
 

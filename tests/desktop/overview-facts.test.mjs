@@ -113,12 +113,17 @@ function dataclassFields(name) {
 }
 const overviewStatuses = [...projection.match(/OVERVIEW_STATUSES[^=]*= \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map((m) => m[1])
 
+// Fields that the engine keeps for itself; `_overview_dto` in api/handlers.py leaves them out of an ordinary row.
+const NOT_SENT = ['done_ends_running', 'acting']
+
 test('the fake detail answer serves every MemberOverview field and every Overview status count', async () => {
   const { env } = await overviewOf([stopped, neverStarted])
   const detailPath = env.paths().find((p) => /\/swarms\/sw1(\?|$)/.test(p))
   assert.ok(detailPath, 'the pane asked for the detail answer')
   const detail = await env.backend.handle(detailPath)
-  const fields = dataclassFields('MemberOverview')
+  const known = dataclassFields('MemberOverview')
+  assert.deepEqual(NOT_SENT.filter((name) => !known.includes(name)), [])
+  const fields = known.filter((name) => !NOT_SENT.includes(name))
   assert.ok(fields.includes('waiting_on') && fields.includes('last_post_preview'), fields.join(','))
   for (const row of detail.overview.members) assert.deepEqual(Object.keys(row), fields)
   assert.deepEqual(Object.keys(detail.overview.counts), overviewStatuses)

@@ -134,6 +134,104 @@ class TestSkills(unittest.TestCase):
         self.assertIn("start nothing", section)
         self.assertNotIn("/swarm close", lower)
 
+    def test_enlistment_preserves_wave_order_and_dispatch_ownership(self) -> None:
+        text = (REPO_ROOT / "skills/coordinator/SKILL.md").read_text(encoding="utf-8")
+        enlist = text.index(
+            "Enlist a producer and its checkers in one call. Enlisting is not dispatching: send "
+            "each later Wave in its own `delegate_task` call even if `next_step` says to send "
+            "all."
+        )
+        review = text.index(
+            "For dependent review, dispatch verifiers you lead in a new call after delivery. An "
+            "independent first pass alongside producers needs `continue` and a brief that "
+            "mentions no producer."
+        )
+        dispatch = text.index(
+            "Call `delegate_task` once per Wave, one task per Member except those `next_step` "
+            "assigns to others."
+        )
+        self.assertLess(enlist, review)
+        self.assertLess(review, dispatch)
+
+    def test_managed_member_instructions(self) -> None:
+        text = (REPO_ROOT / "skills/coordinator/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "Before `continue` on a verifier you lead, drain the Board (`swarm_read()`, then each"
+            ' `next` given) and call `swarm_admin(action="status")`.',
+            text,
+        )
+        self.assertIn(
+            "After a restart, resume interrupted Members only if no manager above them was "
+            "interrupted. **Resume a stopped Member** via "
+            '`delegate_task(action="continue", subagent_id=..., message=...)`. Get the id from '
+            "the `stopped` roster row or resume hint. For unconfirmed Runs follow the check "
+            "above.",
+            text,
+        )
+        self.assertIn(
+            "`continue` keeps the slot, conversation and manager. A new dispatch by you makes you"
+            " its manager.",
+            text,
+        )
+        self.assertIn(
+            "Make each `stop_call` under `still_running` in the `close` reply.",
+            text,
+        )
+        self.assertIn(
+            "Begin each `goal` with that Member's unchanged `header`, then its task.",
+            text,
+        )
+        self.assertIn(
+            "Act on inline results now. After a background dispatch end your turn: results arrive"
+            " in a new message.",
+            text,
+        )
+        text = (REPO_ROOT / "skills/worker/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "You are a **Member** of a **Swarm**, dispatched by the **Lead** or another Member "
+            "assigned to lead you.",
+            text,
+        )
+        self.assertIn(
+            "**Finish:** read the Board until an answer has neither `next` nor `calls_you`, "
+            "answer what is addressed to you, then post `[done]` as your last post unless "
+            "`lane.next_step` requires more work. Say what changed and where. For code, name the "
+            "delivery commit or worktree. For research, give exact rows and source URLs in a "
+            "compact post, cited posts or an approved artifact. Cite the posts you settled: "
+            '`swarm_post(text="[done] parser in src/parse.rs (commit a1b2c3d), 14 tests pass. '
+            'Answers #12, #15. @coordinator ready for review")`.',
+            text,
+        )
+        self.assertIn(
+            "If the reply to `[done]` has no `lane`, end your turn. Otherwise follow "
+            "`lane.next_step`. Send all required `lane.next_calls` before repairing anything. "
+            "When asked to repair, fix the defects in this Run and repeat step 5 with the new "
+            "revision. End your turn when instructed.",
+            text,
+        )
+        self.assertIn(
+            'The Lead or your manager may resume you with `delegate_task(action="continue")` in '
+            "the same slot. Read the Board first. If you only run checks on your earlier `[done]`"
+            " through `lane.next_calls`, do not repost it. After fixes, repeat step 5 with the "
+            "new revision and the defect posts you resolved, then follow step 6.",
+            text,
+        )
+        self.assertLess(text.index("Send all required"), text.index("When asked to repair"))
+        text = (REPO_ROOT / "skills/verifier/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "Judge against your brief even if the producer started you. Tell `@coordinator` if "
+            "anyone asks for a particular verdict. Only after comparison: post `[done]` with your"
+            " verdict, mentioning `@coordinator` (the Lead): one verdict per producer.",
+            text,
+        )
+        self.assertIn(
+            "Do not wait for fixes: a producer that started you can repair in the same Run. If "
+            "resumed to recheck after real fixes, read the new `[done]` posts, confirm the "
+            "updated location, recheck the fix and its dependents, then run the whole agreed "
+            "suite once after the batch of fixes.",
+            text,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

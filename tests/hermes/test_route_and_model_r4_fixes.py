@@ -474,7 +474,7 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
             {
                 "action": "start",
                 "title": "Safe Metadata",
-                "members": [{"name": f"w-{i}", "role": "worker"} for i in range(1, count + 1)],
+                "members": [{"name": f"wk-{i}", "role": "worker"} for i in range(1, count + 1)],
             },
             session_id=LEAD,
             conversation_id=LEAD_CONV,
@@ -596,14 +596,14 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
         for path in ("request", "sync", "list"):
             for _, bad in (*self.UNSAFE_STRINGS, ("overlen", "x" * 201)):
                 idx += 1
-                m_name = f"w-{idx}"
+                m_name = f"wk-{idx}"
                 self._fire_path(
                     path, sid, m_name, f"sa-{idx}", f"cs-{idx}", model=bad, provider="example", effort="high"
                 )
                 expected[m_name] = (None, None, None)
             for _, bad in (*self.UNSAFE_STRINGS, ("overlen", "p" * 65)):
                 idx += 1
-                m_name = f"w-{idx}"
+                m_name = f"wk-{idx}"
                 self._fire_path(
                     path,
                     sid,
@@ -617,7 +617,7 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
                 expected[m_name] = ("example/model-deep-2", None, "high")
             for _, bad in (*self.UNSAFE_STRINGS, ("overlen", "e" * 17)):
                 idx += 1
-                m_name = f"w-{idx}"
+                m_name = f"wk-{idx}"
                 self._fire_path(
                     path,
                     sid,
@@ -640,8 +640,8 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
 
     def test_preexisting_unsafe_audit_rows_are_filtered_from_detail_raw_and_activity(self) -> None:
         sid = self._start_many(2)
-        self.spawn("sa-1", "cs-1", parent=LEAD, goal=f"{marker(sid, 'w-1')} Work")
-        self.spawn("sa-2", "cs-2", parent=LEAD, goal=f"{marker(sid, 'w-2')} Work")
+        self.spawn("sa-1", "cs-1", parent=LEAD, goal=f"{marker(sid, 'wk-1')} Work")
+        self.spawn("sa-2", "cs-2", parent=LEAD, goal=f"{marker(sid, 'wk-2')} Work")
         runs = _detail(self.db_path, sid, self.ctx.clock)["runs"]
         run1_id, run2_id = int(runs[0]["id"]), int(runs[1]["id"])
         now = int(self.ctx.clock())
@@ -652,7 +652,7 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
                 (
                     sid,
                     now,
-                    "w-1",
+                    "wk-1",
                     RUN_MODEL_ACTION,
                     json.dumps(
                         {
@@ -671,7 +671,7 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
                 (
                     sid,
                     now,
-                    "w-2",
+                    "wk-2",
                     RUN_REQUEST_MODEL_ACTION,
                     json.dumps(
                         {
@@ -688,7 +688,9 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
 
         detail, raw, activity = self._api_surfaces(sid)
         by_member = {r["member"]: (r["model"], r["provider"], r["reasoning_effort"]) for r in detail["runs"]}
-        self.assertEqual(by_member, {"w-1": (None, None, None), "w-2": ("example/model-deep-2", None, None)})
+        self.assertEqual(
+            by_member, {"wk-1": (None, None, None), "wk-2": ("example/model-deep-2", None, None)}
+        )
         for surface_name, payload in (("detail", detail), ("raw", raw), ("activity", activity)):
             blob = json.dumps(payload)
             for needle in ("host.invalid", "fake-token-123", "api_key=secret"):
@@ -709,7 +711,7 @@ class TestSafeModelMetadataIdentifiers(HookTestCase):
         sid = self._start_many(len(cases))
         expected: dict[str, tuple[str, str, str]] = {}
         for idx, (path, model, provider, effort) in enumerate(cases, start=1):
-            member = f"w-{idx}"
+            member = f"wk-{idx}"
             self._fire_path(
                 path, sid, member, f"sa-{idx}", f"cs-{idx}", model=model, provider=provider, effort=effort
             )
@@ -940,7 +942,7 @@ class TestShortDirectOptionalWrites(HookTestCase):
             {
                 "action": "start",
                 "title": "Delete Mode Short Wait",
-                "members": [{"name": f"w-{i}", "role": "worker"} for i in range(1, 6)],
+                "members": [{"name": f"wk-{i}", "role": "worker"} for i in range(1, 6)],
             },
             session_id=LEAD,
             conversation_id=LEAD_CONV,
@@ -949,7 +951,7 @@ class TestShortDirectOptionalWrites(HookTestCase):
         sid = str(started["swarm_id"])
         for i in range(1, 6):
             self.spawn(
-                f"sa-{i}", f"cs-{i}", parent=LEAD, goal=f"{marker(sid, f'w-{i}')} Work {i}", ctx=del_ctx
+                f"sa-{i}", f"cs-{i}", parent=LEAD, goal=f"{marker(sid, f'wk-{i}')} Work {i}", ctx=del_ctx
             )
         self.assertEqual(on_disk_journal_mode(delete_db), "delete")
 
@@ -1026,8 +1028,8 @@ class TestShortDirectOptionalWrites(HookTestCase):
             r["member"]: (r["model"], r["provider"], r["reasoning_effort"])
             for r in _detail(delete_db, sid, del_ctx.clock)["runs"]
         }
-        self.assertEqual(runs["w-5"], ("delete-req-ok", "example", "high"))
-        self.assertEqual(runs["w-4"], ("delete-list-ok", None, None))
+        self.assertEqual(runs["wk-5"], ("delete-req-ok", "example", "high"))
+        self.assertEqual(runs["wk-4"], ("delete-list-ok", None, None))
 
 
 class TestLateListReportBinding(HookTestCase):

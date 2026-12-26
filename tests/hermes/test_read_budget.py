@@ -39,6 +39,7 @@ class TestReadBudget(SwarmTestCase):
         args: dict[str, Any] = {"text": text} if refs is None else {"text": text, "refs": refs}
         res = self.ctx.call_as_lead("swarm_post", args, session_id=LEAD, conversation_id=LEAD_CONV)
         self.assertTrue(res["ok"], res)
+        self.ctx.clock.advance(2)
         return int(res["seq"])
 
     def _read_as(self, args: Mapping[str, Any], *, tid: str = "", sid: str = "") -> dict[str, Any]:
@@ -53,14 +54,13 @@ class TestReadBudget(SwarmTestCase):
         self.assertEqual((res["cursor_before"], res["cursor_after"], res["has_more"]), (before, after, more))
         self.assertNotIn("partial", res)
 
-    def _enlist_scout(self, name: str, paths: int) -> None:
-        m = {"name": name, "role": "scout", "workspace_policy": "inherit", "owned_paths": ["p" * 100] * paths}
-        self.assertTrue(self.admin({"action": "enlist", "members": [m]})["ok"])
+    def _enlist_scouts(self, name: str, count: int) -> None:
+        self.ctx.set_setting("max_live_members", 200)
+        wave = [{"name": f"{name}-{i}", "role": "scout"} for i in range(count)]
+        self.assertTrue(self.admin({"action": "enlist", "members": wave})["ok"])
 
     def _status_payload_chars(self) -> int:
-        st = self.admin({"action": "status"})
-        self.assertTrue(st["ok"], st)
-        return len(json.dumps({k: v for k, v in st.items() if k not in {"ok", "config"}}, default=str))
+        return len(json.dumps(self._read_as({"action": "status"})["status"]))
 
     def _assert_partial(self, res: dict[str, Any], seq: int) -> dict[str, Any]:
         self.assertIn("partial", res)
@@ -91,6 +91,14 @@ class TestReadBudget(SwarmTestCase):
         self.assertGreaterEqual(len(pieces), 2)
         self.assertEqual("".join(pieces), text)
 
+    def _last_part(self, args: Mapping[str, Any], part: dict[str, Any]) -> dict[str, Any]:
+        """Repeat the same plain read until the post that `part` starts is complete."""
+        reads = 0
+        while part["partial"]["next_offset"] is not None:
+            part, reads = self._read_as(args), reads + 1
+            self.assertLess(reads, 8, "plain reads did not reach the last part")
+        return part
+
     def _check_worst_fillers(self, args: Mapping[str, Any], *, status_err: bool) -> None:
         for label, filler in WORST_FILLERS:
             text = _sized_post(f"[{label}] ", filler)
@@ -100,36 +108,38 @@ class TestReadBudget(SwarmTestCase):
                 tail = self._post("short tail") if trailing else 0
                 res = self._read_as(args)
                 self._assert_partial(res, seq)
-                self.assertEqual((res["cursor_after"], res["has_more"]), (seq, trailing))
+                self.assertEqual((res["cursor_after"], res["has_more"]), (seq - 1, True))
                 if status_err:
                     self.assertEqual(("status" in res, "status_error" in res), (False, True))
+                res = self._last_part(args, res)
+                self.assertEqual((res["cursor_after"], res["has_more"]), (seq, trailing))
                 if trailing:
                     self._check_page(self._read_as(args), [tail], seq, tail, False)
 
     def test_oversized_posts_never_exceed_budget(self) -> None:
+        for _ in REFS_64:  # the posts that the long ones below cite
+            self._post("ok")
+        while self._read_as({})["has_more"]:
+            pass
         with self.subTest(band="no_status"):
             self._check_worst_fillers({}, status_err=False)
-        for name, scout, paths, lo, hi, empty_fits in (
-            ("7k", "s0", 56, 6_000, 8_000, True),
-            ("9k", "s1", 20, 8_000, 11_000, False),
-            ("19k", "s2", 88, 17_000, 20_000, False),
-        ):
-            with self.subTest(band=name):
-                self._enlist_scout(scout, paths)
-                self.assertTrue(lo <= self._status_payload_chars() <= hi)
+        for name, scouts, in_pages in (("ss", 32, False), ("tt", 60, True)):
+            with self.subTest(in_pages=in_pages):
+                self._enlist_scouts(name, scouts)
+                self.assertTrue(5_300 <= self._status_payload_chars() <= READ_BUDGET - 200)
                 empty = self._read_as({"status": True})
                 self.assertEqual(empty["messages"], [])
-                self.assertEqual(("status" in empty, "status_error" in empty), (empty_fits, not empty_fits))
-                if empty_fits:
-                    mid = self._post("x" * 3_000)
-                    yielded = self._read_as({"status": True})
-                    self.assertEqual(("status" in yielded, "status_error" in yielded), (False, True))
-                    self._check_page(yielded, [mid], mid - 1, mid, False)
+                self.assertEqual(("status" in empty, "status_error" in empty), (True, False))
+                self.assertEqual("next" in empty["status"], in_pages)
+                mid = self._post("x" * 3_000)
+                yielded = self._read_as({"status": True})
+                self.assertEqual(("status" in yielded, "status_error" in yielded), (False, True))
+                self._check_page(yielded, [mid], mid - 1, mid, False)
                 self._check_worst_fillers({"status": True}, status_err=True)
 
     def test_status_error_pushes_near_budget_post_into_partial(self) -> None:
-        self._enlist_scout("s0", 80)
-        self.assertGreater(self._status_payload_chars(), READ_BUDGET)
+        self._enlist_scouts("ss", 32)
+        self.assertGreater(self._status_payload_chars(), READ_BUDGET - 7_950)
         probe = "[fit] " + "\u0001" * 1_250
         self._read_as({"seqs": [self._post(probe)]})
         pad = 7_990 - len(self.ctx.last_raw)
@@ -150,14 +160,16 @@ class TestReadBudget(SwarmTestCase):
                 self.assertTrue(MAX_POST_BYTES - len(filler.encode()) < len(text.encode()) <= MAX_POST_BYTES)
                 seq = self._post(text)
                 first = self._read_as({})
-                self.assertEqual(first["cursor_after"], seq)
+                self.assertEqual(first["cursor_after"], seq - 1)
                 self._collect_parts(seq, text, first)
+                self._check_page(self._read_as({}), [], seq, seq, False)
 
     def test_progress_over_mixed_oversized_and_normal_posts(self) -> None:
         big, nxt = self._post(_sized_post("[q] ", '"')), self._post("follow up")
         first = self._read_as({})
         self._assert_partial(first, big)
-        self.assertEqual((first["cursor_before"], first["cursor_after"], first["has_more"]), (0, big, True))
+        self.assertEqual((first["cursor_before"], first["cursor_after"], first["has_more"]), (0, 0, True))
+        self.assertEqual(self._last_part({}, first)["cursor_after"], big)
         self._check_page(self._read_as({}), [nxt], big, nxt, False)
 
         for text in ("a", _sized_post("c", "\u0001"), _sized_post("b", "\\"), "d", _sized_post("n", "\n")):
@@ -166,8 +178,10 @@ class TestReadBudget(SwarmTestCase):
         for _ in range(20):
             page = self._read_as({})
             seqs = [int(m["seq"]) for m in page["messages"]]
-            self.assertTrue(seqs and page["cursor_after"] == seqs[-1])
-            delivered.extend(seqs)
+            text_left = page.get("partial", {}).get("next_offset") is not None
+            self.assertTrue(seqs and page["cursor_after"] == seqs[-1] - text_left)
+            if not text_left:
+                delivered.extend(seqs)
             if not page["has_more"]:
                 break
         else:
@@ -179,9 +193,10 @@ class TestReadBudget(SwarmTestCase):
         text = "hello world"
         self._post(text)
         self._post("second post")
-        base: tuple[dict[str, Any], ...] = ({}, {"seqs": []}, {"seqs": [1, 2]}, {"since": 0})
+        base: tuple[dict[str, Any], ...] = ({}, {"seqs": []})
         bad: list[dict[str, Any]] = [{"seqs": [999], "offset": 0}, *({**e, "offset": 0} for e in base)]
-        bad.extend({"seqs": [1], "offset": v} for v in (-1, "0", True, len(text), len(text) + 10))
+        for first in ({"seqs": [1]}, {"seqs": [1, 2]}, {"since": 0}):
+            bad.extend({**first, "offset": v} for v in (-1, "0", True, len(text), len(text) + 10))
         for args in bad:
             with self.subTest(args=args):
                 res = self.child("swarm_read", args, task_id=self._task_id, session_id=self._session_id)

@@ -22,6 +22,11 @@ class TestCoordinatorSkillStallUnconfirmed(unittest.TestCase):
 
     def test_stall_bullet_documents_unconfirmed_run_and_stays_concise(self) -> None:
         bullet = self.stall_bullet()
+        self.assertIn(
+            "- The next-turn summary (`needs you` or `needs attention`) flags Stalls or unread "
+            "Mentions for you or stopped Members.",
+            bullet,
+        )
         for phrase in (
             "run_unconfirmed",
             "unconfirmed",

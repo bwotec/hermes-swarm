@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { absent, cleanup, click, member, mount, openPane, setup, textOf } from './harness.mjs'
+import { absent, attentionMember, cleanup, click, member, mount, openPane, setup, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
@@ -12,7 +12,7 @@ const COPY = {
   'pt-BR': { attn: 'Precisa de atenção', you: 'Precisa de você' },
 }
 const stallOf = (extra) => ({ stalled: true, idle_seconds: 900, threshold_seconds: 600, last_activity_at: 1, ...extra })
-const attn = (extra) => member('m-1', { status: 'needs_attention', run_state: 'stopped', ...extra })
+const attn = (extra) => attentionMember('m-1', extra)
 const threadPlan = { goal: 'Ship', threads: [{ title: 'Checkout', tasks: [{ title: 'Fix lock', owner: 'm-1' }] }] }
 
 function assertLoud(el, label) {

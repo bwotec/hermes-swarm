@@ -4,6 +4,7 @@ import { afterEach, test } from 'node:test'
 
 import {
   PLUGIN_PATH, absent, act, button, cleanup, click, fakeFeedLayout, member, openPane, run, select, settle, setup, textOf, type,
+  readMarkKey, showRetired,
 } from './harness.mjs'
 
 const { READ_MARK_DELAY_MS } = await import(new URL(`file://${PLUGIN_PATH}`).href)
@@ -68,6 +69,7 @@ test('Colony and Mentions render exact frame state, updated Plan, progress ratio
 
   const pane = await openPane(env)
   await click(button(pane, /Ship/)); await env.tick(); await click(button(pane, 'Graph'))
+  await showRetired(pane)
   env.backend.setPlan('sw1', newPlan); await poll(env)
 
   await click(ctrl(pane, 'back')); await click(ctrl(pane, 'back'))
@@ -75,12 +77,13 @@ test('Colony and Mentions render exact frame state, updated Plan, progress ratio
   assert.deepEqual(antStates(), [['coordinator', 'working'], ['impl-1', 'working'], ['verifier', 'resting']])
   assert.deepEqual(attrs(pane, '[data-beam]', 'data-beam'), ['impl-1->verifier'])
   assert.deepEqual([absent(pane, '[data-waiting-link]'), textOf(req(pane, '[data-replay-plan-note]'))], [true, 'Replaying over the current Plan.'])
-  assert.match(textOf(req(pane, '[data-colony-cell-btn="thread-0"]')), /Updated Build/)
-  assert.equal(req(pane, '[data-colony-progress="thread-0"]').getAttribute('data-progress-ratio'), '0')
+  // impl-1 and late-1 share the Worker job; late-1 is not enlisted yet, so only impl-1's Build counts.
+  assert.equal(textOf(req(pane, '[data-colony-cell-btn="job:Worker"]')), 'Worker (0/1) · Working')
+  assert.equal(req(pane, '[data-colony-progress="job:Worker"]').getAttribute('data-progress-ratio'), '0')
 
   await click(ctrl(pane, 'forward'))
   assert.deepEqual(antStates(), [['coordinator', 'working'], ['impl-1', 'done'], ['verifier', 'retired']])
-  assert.equal(req(pane, '[data-colony-progress="thread-0"]').getAttribute('data-progress-ratio'), '1')
+  assert.equal(req(pane, '[data-colony-progress="job:Worker"]').getAttribute('data-progress-ratio'), '1')
 
   await click(req(pane, '[data-graph-view="mentions"]')); await click(ctrl(pane, 'back'))
   assert.deepEqual(attrs(pane, '[data-mentions-edge]', 'data-mentions-edge'), ['coordinator->impl-1', 'impl-1->verifier'])
@@ -141,7 +144,7 @@ test('caption renders text safely, jumps to Board keeping readMark unchanged, an
     return { author: i % 2 === 0 ? 'coordinator' : 'impl-1', text: i % 2 === 0 ? `@impl-1 step ${i + 1}` : `@verifier step ${i + 1}` }
   })
   const env = await setup({ swarms: [{ id: 'sw1', title: 'Alpha', members: threeMembers, posts }, { id: 'sw2', title: 'Beta', members: threeMembers, posts: [{ author: 'coordinator', text: '@impl-1 hi' }] }] })
-  cleanups.push(() => env.unload()); env.ctx.storage.set('readMark.sw1', 1)
+  cleanups.push(() => env.unload()); env.ctx.storage.set(readMarkKey(), 1)
   const pane = await openPane(env)
   await click(button(pane, /Alpha/)); await env.tick()
 
@@ -152,7 +155,7 @@ test('caption renders text safely, jumps to Board keeping readMark unchanged, an
     assert.deepEqual([caption.getAttribute('data-seq'), caption.querySelectorAll('b').length, textOf(caption).includes('<b>x</b> see #2'), req(caption, '[data-seq-ref="2"]').tagName], [String(k), 0, true, 'BUTTON'])
     await click(req(caption, selector))
     assert.deepEqual([req(pane, '[data-tab="board"]').getAttribute('aria-selected'), req(pane, `[data-seq="${targetSeq}"]`).getAttribute('data-focused')], ['true', 'true'])
-    if (keepMark) { await env.advance(READ_MARK_DELAY_MS + 250); assert.equal(env.ctx.storage.get('readMark.sw1', null), 1) }
+    if (keepMark) { await env.advance(READ_MARK_DELAY_MS + 250); assert.equal(env.ctx.storage.get(readMarkKey(), null), 1) }
   }
   await click(button(pane, 'Graph')); await click(ctrl(pane, 'play')); assert.equal(env.liveTimeouts().length, 1)
   await click(button(pane, 'Swarms')); await click(button(pane, /Beta/)); await env.tick(); await click(button(pane, 'Graph'))
@@ -162,11 +165,11 @@ test('caption renders text safely, jumps to Board keeping readMark unchanged, an
 const cellLabels = (pane) => [...pane.querySelectorAll('[data-colony-cell-btn]')].map(textOf)
 const planNote = (pane) => (absent(pane, '[data-replay-plan-note]') ? null : textOf(req(pane, '[data-replay-plan-note]')))
 
-test('past frame counts only tasks of Members enlisted by then across hub, threads, late-only thread, and Other', async () => {
+test('past frame counts only tasks of Members enlisted by then across hub and job cells, and has no cell for a job not enlisted yet', async () => {
   const members = [
     member('coordinator', { role: 'coordinator' }),
-    member('ash', { status: 'done', run_state: 'stopped' }),
-    member('later', { status: 'working' }),
+    member('ash', { status: 'done', run_state: 'stopped', option_hint: 'code' }),
+    member('later', { status: 'working', option_hint: 'review' }),
     member('other', { status: 'working' }),
   ]
   const runs = [
@@ -201,13 +204,11 @@ test('past frame counts only tasks of Members enlisted by then across hub, threa
   const k1 = cellLabels(pane)
   const k1Ratios = {
     hub: req(pane, '[data-colony-progress="hub"]').getAttribute('data-progress-ratio'),
-    pair: req(pane, '[data-colony-progress="thread-0"]').getAttribute('data-progress-ratio'),
-    laterOnly: req(pane, '[data-colony-progress="thread-1"]').getAttribute('data-progress-ratio'),
+    pair: req(pane, '[data-colony-progress="job:Coder"]').getAttribute('data-progress-ratio'),
   }
-  await click(req(pane, '[data-colony-cell-btn="thread-1"]'))
-  const laterOnlyCard = textOf(req(pane, '[data-colony-card="thread-1"]'))
-  await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
-  const pairCard = textOf(req(pane, '[data-colony-card="thread-0"]'))
+  const laterOnlyParts = pane.querySelectorAll('[data-colony-cell-btn="job:Reviewer"], [data-colony-cell="job:Reviewer"], [data-colony-label="job:Reviewer"]').length
+  await click(req(pane, '[data-colony-cell-btn="job:Coder"]'))
+  const pairCard = textOf(req(pane, '[data-colony-card="job:Coder"]'))
 
   await click(ctrl(pane, 'forward'))
   const k2 = cellLabels(pane)
@@ -221,20 +222,16 @@ test('past frame counts only tasks of Members enlisted by then across hub, threa
   assert.deepEqual(
     { k1, k2, k3, k4, live },
     {
-      k1: ['Coordinator (1/1)', 'Pair (1/1)', 'Later only (0/0)', 'Other (0/0)'],
-      k2: ['Coordinator (1/3)', 'Pair (1/2)', 'Later only (0/1)', 'Other (0/0)'],
-      k3: ['Coordinator (1/4)', 'Pair (1/2)', 'Later only (0/1)', 'Other (0/1)'],
-      k4: ['Coordinator (1/4)', 'Pair (1/2)', 'Later only (0/1)', 'Other (0/1)'],
-      live: ['Coordinator (1/4)', 'Pair (1/2)', 'Later only (0/1)', 'Other (0/1)'],
+      k1: ['Coordinator (1/1)', 'Coder (1/1) · Done'],
+      k2: ['Coordinator (1/3)', 'Coder (1/1) · Done', 'Reviewer (0/2) · Working'],
+      k3: ['Coordinator (1/4)', 'Coder (1/1) · Done', 'Reviewer (0/2) · Working', 'Worker (0/1) · Working'],
+      k4: ['Coordinator (1/4)', 'Coder (1/1) · Done', 'Reviewer (0/2) · Working', 'Worker (0/1) · Working'],
+      live: ['Coordinator (1/4)', 'Coder (1/1) · Done', 'Reviewer (0/2) · Working', 'Worker (0/1) · Working'],
     },
   )
   assert.deepEqual(k4, backToLive)
-  assert.deepEqual(k1Ratios, { hub: '1', pair: '1', laterOnly: '0' })
-  assert.deepEqual(
-    [laterOnlyCard.includes('0 of 0 done'), laterOnlyCard.includes('No Members in this cell.')],
-    [true, true],
-    laterOnlyCard,
-  )
+  assert.deepEqual(k1Ratios, { hub: '1', pair: '1' })
+  assert.equal(laterOnlyParts, 0)
   assert.deepEqual(
     [pairCard.includes('1 of 1 done'), pairCard.includes('@ash'), pairCard.includes('@later')],
     [true, true, false],
@@ -268,7 +265,8 @@ test('past frame task filtering depends on owner enlistment, not task title, and
     ['titleHandle', { goal: 'Ship', tasks: { ash: 'core', late: '@late', nobody: 'open' } }, ['Coordinator (1/2)', 'Coordinator (1/3)']],
     ['titleText', { goal: 'Ship', tasks: { ash: 'core', late: 'ship it', nobody: 'open' } }, ['Coordinator (1/2)', 'Coordinator (1/3)']],
     ['arrayUnowned', { goal: 'Ship', tasks: [{ title: 'Core', owner: 'ash' }, { title: 'No owner' }, { title: 'Follow', owner: 'late' }] }, ['Coordinator (1/2)', 'Coordinator (1/3)']],
-    ['threadUnowned', { goal: 'Ship', threads: [{ title: 'Work', tasks: [{ title: 'Core', owner: 'ash' }, { title: 'No owner' }, { title: 'Follow', owner: 'late' }] }] }, [['Coordinator (1/2)', 'Work (1/2)'], ['Coordinator (1/3)', 'Work (1/3)']]],
+    // The Worker job cell counts only its enlisted Members' tasks; the unowned task counts in the hub.
+    ['threadUnowned', { goal: 'Ship', threads: [{ title: 'Work', tasks: [{ title: 'Core', owner: 'ash' }, { title: 'No owner' }, { title: 'Follow', owner: 'late' }] }] }, [['Coordinator (1/2)', 'Worker (1/1) · Done'], ['Coordinator (1/3)', 'Worker (1/2) · Working']]],
   ]
   const actual = {}
   const expected = {}
@@ -363,31 +361,33 @@ async function cardWords(pane) {
 }
 
 const frameWordCases = [
+  // Without a Plan the Members own no task: the Worker cell counts live/total Members (w-ret retired at T+25).
   ['en', false, {
-    cells: ['Coordinator (2/5)', 'Working (0/1)', 'Waiting (0/0)', 'Resting (0/2)', 'Done (2/2)'],
-    past: { coordinator: ['Coordinator (2/5)', 'Working'], 'w-work': ['Working (0/1)', 'Working'], 'w-rest': ['Resting (0/2)', 'Resting'], 'w-queue': ['Resting (0/2)', 'Resting'], 'w-done': ['Done (2/2)', 'Done'], 'w-ret': ['Done (2/2)', 'Retired'] },
+    cells: ['Coordinator (2/5)', 'Worker (4/5 live) · Working'],
+    past: { coordinator: ['Coordinator (2/5)', 'Working'], 'w-work': ['Worker (4/5 live) · Working', 'Working'], 'w-rest': ['Worker (4/5 live) · Working', 'Resting'], 'w-queue': ['Worker (4/5 live) · Working', 'Resting'], 'w-done': ['Worker (4/5 live) · Working', 'Done'], 'w-ret': ['Worker (4/5 live) · Working', 'Retired'] },
     live: { coordinator: 'Working', 'w-work': 'Working', 'w-rest': 'Standing by after a Run', 'w-queue': 'Not started', 'w-done': 'Done', 'w-ret': 'Done' },
   }],
   ['en', true, {
-    cells: ['Coordinator (2/5)', 'Build (0/2)', 'Close (2/3)'],
-    past: { coordinator: ['Coordinator (2/5)', 'Working'], 'w-work': ['Build (0/2)', 'Working'], 'w-rest': ['Build (0/2)', 'Resting'], 'w-queue': ['Close (2/3)', 'Resting'], 'w-done': ['Close (2/3)', 'Done'], 'w-ret': ['Close (2/3)', 'Retired'] },
+    cells: ['Coordinator (2/5)', 'Worker (2/5) · Working'],
+    past: { coordinator: ['Coordinator (2/5)', 'Working'], 'w-work': ['Worker (2/5) · Working', 'Working'], 'w-rest': ['Worker (2/5) · Working', 'Resting'], 'w-queue': ['Worker (2/5) · Working', 'Resting'], 'w-done': ['Worker (2/5) · Working', 'Done'], 'w-ret': ['Worker (2/5) · Working', 'Retired'] },
     live: { coordinator: 'Working', 'w-work': 'Working', 'w-rest': 'Standing by after a Run', 'w-queue': 'Not started', 'w-done': 'Done', 'w-ret': 'Done' },
   }],
   ['pt-BR', false, {
-    cells: ['Coordenador (2/5)', 'Trabalhando (0/1)', 'Aguardando (0/0)', 'Descansando (0/2)', 'Concluído (2/2)'],
-    past: { coordinator: ['Coordenador (2/5)', 'Trabalhando'], 'w-work': ['Trabalhando (0/1)', 'Trabalhando'], 'w-rest': ['Descansando (0/2)', 'Descansando'], 'w-queue': ['Descansando (0/2)', 'Descansando'], 'w-done': ['Concluído (2/2)', 'Concluído'], 'w-ret': ['Concluído (2/2)', 'Encerrado'] },
+    cells: ['Coordenador (2/5)', 'Worker (4/5 ativos) · Trabalhando'],
+    past: { coordinator: ['Coordenador (2/5)', 'Trabalhando'], 'w-work': ['Worker (4/5 ativos) · Trabalhando', 'Trabalhando'], 'w-rest': ['Worker (4/5 ativos) · Trabalhando', 'Descansando'], 'w-queue': ['Worker (4/5 ativos) · Trabalhando', 'Descansando'], 'w-done': ['Worker (4/5 ativos) · Trabalhando', 'Concluído'], 'w-ret': ['Worker (4/5 ativos) · Trabalhando', 'Encerrado'] },
     live: { coordinator: 'Trabalhando', 'w-work': 'Trabalhando', 'w-rest': 'Em espera após um Run', 'w-queue': 'Não iniciado', 'w-done': 'Concluído', 'w-ret': 'Concluído' },
   }],
 ]
 
 for (const [language, withPlan, want] of frameWordCases) {
-  test(`past frame card shows each Member's frame state, Live card keeps its words (${language}, ${withPlan ? 'threads' : 'state cells'})`, async () => {
+  test(`past frame card shows each Member's frame state, Live card keeps its words (${language}, ${withPlan ? 'Plan' : 'no Plan'})`, async () => {
     const { at, ...fx } = frameStateFixture(withPlan)
     const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', ...fx }] })
     cleanups.push(() => env.unload())
     env.backend.swarm('sw1').posts.forEach((p, i) => { p.created_at = T + at[i] })
     const pane = await openPane(env)
     await click(button(pane, /Ship/)); await env.tick(); await click(req(pane, '[data-tab="graph"]'))
+    await showRetired(pane)
 
     await click(ctrl(pane, 'start')); await type(req(pane, '[data-replay-slider]'), '5')
     assert.equal(pos(pane), '5')

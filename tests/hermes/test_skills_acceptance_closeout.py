@@ -43,6 +43,9 @@ class _SkillCase(unittest.TestCase):
 
     def section(self, heading: str) -> str:
         self.where = f"{self.skill} :: {heading}"
+        if self.skill == "coordinator" and heading == "## Decisions for the operator":
+            reference = SKILLS_DIR / self.skill / "references" / "decisions.md"
+            return section_body(reference.read_text(encoding="utf-8"), heading)
         return section_body(self.text, heading)
 
     def has(self, text: str, *terms: str) -> None:
@@ -79,7 +82,7 @@ class TestCoordinatorAcceptanceAndCloseout(_SkillCase):
         self.has(body, "(`@impl` reaches every `impl-*` member, `@all` everyone)")
         self.has(body, "exact handle wins over a prefix", "prefix only to reach a group on purpose")
         self.has(
-            body, "when a wave returns, read the board until `has_more` is false and decide the next step"
+            body, "when a wave returns, read the board through every `next`; join long posts before deciding."
         )
 
     def test_while_runs_quiet_board_playbook_and_run_state_refusals(self) -> None:
@@ -101,13 +104,18 @@ class TestCoordinatorAcceptanceAndCloseout(_SkillCase):
         self.has(body, "never retry a refused action by another route")
 
     def test_resume_retire_close_acceptance_rules(self) -> None:
-        body = self.section("## Resume, retire, close")
-        self.has(body, "by risk and coupling, not headcount", "one producer proves the whole task")
+        body = self.section("## Check deliveries")
+        self.has(self.section("## Size the Waves"), "by risk and coupling, not headcount")
+        self.has(body, "one producer proves the whole task")
         self.has(body, "slices need a cross-slice check")
         self.has(body, "risk or operator request justifies a separate verifier at any size")
         self.has_sentences(
-            body, "A verifier in the producers' Wave does only its independent first pass (Keep Waves apart)."
+            self.section("## Keep Waves apart"),
+            "- For dependent review, dispatch verifiers you lead in a new call after delivery. An"
+            " independent first pass alongside producers needs `continue` and a brief that "
+            "mentions no producer.",
         )
+
         self.has(body, "exact artifact (commit or worktree named in `[done]`)")
         self.has(body, "exercise the user's path and its dependents", "recheck after real fixes")
         self.has(body, "report verified, failed, and not exercised separately")
@@ -119,9 +127,13 @@ class TestCoordinatorAcceptanceAndCloseout(_SkillCase):
         self.has(body, "repeated failure with the same cause")
         self.has(body, "narrow, replace, or escalate with a recommendation")
         self.in_order(body, "secure the delivery before", 'swarm_admin(action="kill"')
+        # The Board stores no mention of a killed Member, so an acceptance after `kill` is not recorded.
+        self.in_order(body, "to accept, post `accept @name` on its own line.", 'swarm_admin(action="kill"')
         self.has(
             body,
-            'when the result returns a `delegate_task(action="stop", subagent_id=...)` call, make it',
+            "if the retired member led others, check `status` for open runs first. "
+            'make the returned `delegate_task(action="stop", subagent_id=...)` call only if present '
+            "and safe for them too.",
         )
         self.has(body, "once, when the outcome is accepted or the operator chose to stop")
         self.has(body, ", stating which in `summary`", 'swarm_admin(action="close"')
@@ -133,8 +145,11 @@ class TestCoordinatorAcceptanceAndCloseout(_SkillCase):
         lines = self.section("## Resume, retire, close").splitlines()
         resume = next((ln for ln in lines if "**Resume a stopped Member**" in ln), "")
         self.assertTrue(resume, f"Missing resume bullet in {self.where}")
-        self.has(resume, "resume only a member that the roster shows as `stopped`")
-        self.has(resume, "do other work or enlist a replacement")
+        self.assertIn(
+            "Get the id from the `stopped` roster row or resume hint. For unconfirmed Runs follow"
+            " the check above.",
+            resume,
+        )
         runs = self.section("## While the Swarm runs")
         self.assertNotIn("a member's native result proves its run ended", runs.lower(), self.where)
         self.has(
@@ -149,7 +164,11 @@ class TestVerifierAcceptanceAndCloseout(_SkillCase):
 
     def test_protocol_in_short_reads_board_and_cited_posts(self) -> None:
         body = self.section("## Protocol in short")
-        self.has(body, "`swarm_read()` until `has_more` is false", "`swarm_read(seqs=[...])`")
+        self.has(
+            body,
+            "`swarm_read()`, then a call with exactly the arguments in `next` until an answer has none",
+            "`swarm_read(seqs=[...])`",
+        )
         self.has(body, "find each producer's `[done]` post and the posts it answers")
 
     def test_what_you_check_confirms_location_before_diff_and_dependents(self) -> None:
@@ -185,12 +204,14 @@ class TestVerifierAcceptanceAndCloseout(_SkillCase):
         self.has(body, "`[done]`", "@coordinator")
         self.has_sentences(
             body,
-            "Only after comparison: post `[done]` with your verdict, mentioning `@coordinator` (the Lead): "
-            "one verdict per producer.",
+            "Judge against your brief even if the producer started you. Tell `@coordinator` if "
+            "anyone asks for a particular verdict. Only after comparison: post `[done]` with your"
+            " verdict, mentioning `@coordinator` (the Lead): one verdict per producer.",
             "Write each verdict on its own line, exactly as `ACCEPT @<member>` or "
             "`REJECT @<member> <criterion-key>` (several keys separated by commas without spaces, the keys "
-            "the Lead gave), in capitals and outside code blocks: the plugin counts every REJECT line per "
-            "producer and key, and the third for the same pair reaches the **Reject cap**.",
+            "the Lead gave), in capitals and outside code blocks. For each producer and key, the third "
+            "distinct rejected delivery reaches the **Reject cap**. Your verdict applies to the producer's "
+            "latest `[done]` when your Run started, not to a `[done]` posted during your Run.",
             "The verdict keeps reporting what was not exercised.",
         )
         self.has(body, "recheck after real fixes", "confirm the updated location")

@@ -463,7 +463,8 @@ for (const [language, copy] of [
       stopped: 'Stopped',
       queued: 'Queued',
       notStarted: 'Not started',
-      upNext: /^UP NEXT\s*·\s*2$/i,
+      upNext: /^UP NEXT\s*·\s*1$/i,
+      noOwner: /^No owner\s*·\s*1$/i,
       attnTip: 'Rule: The last Run ended with unread mentions · Run: stopped',
       stoppedTip: 'Rule: The last Run stopped and the latest post is not a [done] report · Run: stopped',
     },
@@ -475,7 +476,8 @@ for (const [language, copy] of [
       stopped: 'Parado',
       queued: 'Na fila',
       notStarted: 'Não iniciado',
-      upNext: /^PRÓXIMAS\s*·\s*2$/i,
+      upNext: /^PRÓXIMAS\s*·\s*1$/i,
+      noOwner: /^Sem dono\s*·\s*1$/i,
       attnTip: 'Regra: A última execução terminou com menções não lidas · Execução: parado',
       stoppedTip: 'Regra: A última execução parou e a publicação mais recente não é um relatório [done] · Execução: parado',
     },
@@ -546,16 +548,21 @@ for (const [language, copy] of [
     assert.equal(tipsIn(stoppedItem).includes(copy.stoppedTip), true)
     assert.equal(findLoud(stoppedItem) === null, true)
 
-    // UP NEXT · 2 / PRÓXIMAS · 2 (excludes the stopped task) with both queued tasks after it.
+    // UP NEXT · 1 / PRÓXIMAS · 1 (excludes the stopped task) with the owned queued task after it;
+    // the ownerless task sits under its own No owner · 1 / Sem dono · 1 heading after that.
     const upNextHeading = exactBox(progressSec, copy.upNext)
-    assert.equal(upNextHeading !== null, true, `${language}: UP NEXT · 2 heading present`)
+    assert.equal(upNextHeading !== null, true, `${language}: UP NEXT · 1 heading present`)
     assert.equal(isUppercase(upNextHeading, progressSec), true, `${language}: UP NEXT heading is uppercase`)
 
     const docsItem = boxWith(progressSec, 'Write docs')
     const readmeItem = boxWith(progressSec, 'Polish README')
     assert.equal(docsItem !== null && readmeItem !== null, true)
     assert.equal(Boolean(upNextHeading.compareDocumentPosition(docsItem) & 4), true, 'Write docs sits under UP NEXT')
-    assert.equal(Boolean(upNextHeading.compareDocumentPosition(readmeItem) & 4), true, 'Polish README sits under UP NEXT')
+    const noOwnerHeading = exactBox(progressSec, copy.noOwner)
+    assert.equal(noOwnerHeading !== null, true, `${language}: No owner · 1 heading present`)
+    assert.equal(Boolean(upNextHeading.compareDocumentPosition(noOwnerHeading) & 4), true, 'No owner follows UP NEXT')
+    assert.equal(Boolean(noOwnerHeading.compareDocumentPosition(docsItem) & 4), false, 'Write docs stays under UP NEXT')
+    assert.equal(Boolean(noOwnerHeading.compareDocumentPosition(readmeItem) & 4), true, 'Polish README sits under No owner')
     assert.equal(Boolean(upNextHeading.compareDocumentPosition(stoppedItem) & 4), false, 'stopped task does not sit under UP NEXT')
 
     await click(toggle)
@@ -953,17 +960,17 @@ for (const [language, copy] of [
     assert.equal(absent(row, '[data-team-tile="old-1"]'), true)
 
     const expectedPoses = [
-      ['impl-1', 'working', false],
-      ['impl-2', 'still', true],
-      ['impl-3', 'resting', false],
+      ['impl-1', 'working', false, 'Worker 1'],
+      ['impl-2', 'still', true, 'Worker 2'],
+      ['impl-3', 'resting', false, 'Worker 3'],
     ]
-    for (const [name, pose, doneMark] of expectedPoses) {
+    for (const [name, pose, doneMark, label] of expectedPoses) {
       const tile = row.querySelector(`[data-team-tile="${name}"]`)
       assert.equal(tile !== null, true, `tile for ${name}`)
       assert.equal(tile.tagName, 'BUTTON')
       assert.equal(tile.getAttribute('aria-pressed'), 'false')
       assert.equal(accessibleName(tile).includes(name), true, `${name} accessible name`)
-      assert.equal(textOf(tile).includes(`@${name}`), true, `${name} handle`)
+      assert.equal(textOf(tile).includes(label), true, `${name} handle`)
       const ant = tile.querySelector('[data-ant]')
       assert.equal(ant !== null, true)
       assert.equal(ant.getAttribute('data-ant'), `hue-${antHueIndex(name)}`)
@@ -1082,7 +1089,7 @@ test('selecting a worker tile filters Running, Progress, and Plan threads across
   assert.equal(pane.querySelectorAll('[data-thread-card="thread-0"] [data-bar-segment]').length, 3)
 })
 
-test('more than 4 workers collapse excess into a +N button that opens the Members tab', async () => {
+test('more workers than two rows hold collapse into a +N button that opens the Members tab', async () => {
   const { pane } = await openOverview({
     plan: { goal: 'Large team' },
     members: [
@@ -1093,22 +1100,23 @@ test('more than 4 workers collapse excess into a +N button that opens the Member
       member('w-4', { status: 'done', run_state: 'stopped' }),
       member('w-5', { status: 'queued', run_state: 'planned' }),
       member('w-6', { status: 'idle', run_state: 'stopped' }),
+      ...Array.from({ length: 6 }, (_, i) => member(`w-${i + 7}`, { status: 'queued', run_state: 'planned' })),
     ],
   })
 
   const row = pane.querySelector('[data-team-row]')
   assert.equal(row !== null, true)
   const workerTiles = [...row.querySelectorAll('[data-team-tile]')].filter((el) => el.getAttribute('data-team-tile') !== 'all')
-  assert.equal(workerTiles.length >= 1 && workerTiles.length <= 4, true, `expected 1..4 visible worker tiles, got ${workerTiles.length}`)
+  assert.equal(workerTiles.length, 8, 'All, eight workers and +N are two rows of five')
 
   const moreBtn = row.querySelector('[data-team-more]')
   assert.equal(moreBtn !== null, true)
   assert.equal(moreBtn.tagName, 'BUTTON')
-  assert.match(textOf(moreBtn), new RegExp(`\\+${6 - workerTiles.length}\\b`))
+  assert.match(textOf(moreBtn), new RegExp(`\\+${12 - workerTiles.length}\\b`))
 
   await click(moreBtn)
   assert.equal(pane.querySelector('[data-tab="members"]').getAttribute('aria-selected'), 'true')
-  assert.equal(pane.querySelectorAll('[data-member-row]').length, 7)
+  assert.equal(pane.querySelectorAll('[data-member-row]').length, 13)
 })
 
 for (const language of ['en', 'pt-BR']) {
@@ -1796,9 +1804,9 @@ for (const [language, copy] of [
       const tile = pane.querySelector(`[data-team-tile="${name}"]`)
       return tile?.closest('[data-tip]')?.getAttribute('data-tip') ?? tile?.querySelector('[data-tip]')?.getAttribute('data-tip') ?? null
     }
-    assert.equal(tileTip('impl-1'), copy.workTip)
-    assert.equal(tileTip('verifier'), copy.attnTip)
-    assert.equal(tileTip('paused'), copy.idleTip)
+    assert.equal(tileTip('impl-1'), `Worker 1 · @impl-1 · ${copy.workTip} · Building`)
+    assert.equal(tileTip('verifier'), `Verifier · @verifier · ${copy.attnTip}`)
+    assert.equal(tileTip('paused'), `Worker 2 · @paused · ${copy.idleTip}`)
 
     // Select another worker (impl-1) so verifier disappears from Running, Progress, and Plan threads.
     await click(pane.querySelector('[data-team-tile="impl-1"]'))
@@ -1821,7 +1829,7 @@ for (const [language, copy] of [
 
     await cleanup()
 
-    // Lead with 2 unread Mentions (plural) and needs_attention prominence + rule tooltip.
+    // Lead with 2 unread Mentions (plural) and rule tooltip; its own needs_attention is not loud on the card.
     const pluralLead = await openOverview(
       {
         plan: { goal: 'Lead plural unread' },
@@ -1842,7 +1850,7 @@ for (const [language, copy] of [
     assert.equal(lead2 !== null, true)
     assertPhrase(textOf(lead2), 2, copy.manyUnread)
     assert.equal(lead2.querySelector('[data-tip]')?.getAttribute('data-tip') ?? null, copy.leadAttnTip)
-    assertLoudStyle(lead2.querySelector('[data-status="needs_attention"]'), `${language} Lead needs_attention`)
+    assert.equal(findLoud(lead2) === null, true, `${language}: the unread count alone is not loud`)
   })
 }
 

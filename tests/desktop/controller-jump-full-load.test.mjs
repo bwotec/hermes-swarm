@@ -23,7 +23,7 @@ import {
 afterEach(teardown)
 
 const controllerOf = (env) => env.contribution('statusBar.right').render().props.value
-const retryCount = (pane) => buttons(pane).filter((b) => textOf(b) === 'Retry').length
+const retryCount = (pane) => buttons(pane).filter((b) => /\bRetry$/.test(textOf(b))).length
 const focusedSeqOf = (pane) =>
   pane.querySelector('[data-board-feed] article[data-focused="true"]')?.getAttribute('data-seq') ?? null
 

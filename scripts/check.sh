@@ -10,9 +10,11 @@
 #   3. Files changed    what the PR will contain
 #
 # Every step prints ok/FAIL; any step that cannot run counts as a failure.
+# The slow steps run side by side and print in a fixed order.
 # Usage: scripts/check.sh            (all blocks)
 #        scripts/check.sh --fast     (skip hermes plugins doctor/validate)
 # Env:   SWARM_BOARD_BASE=<ref>      base ref to diff against (default: merge-base with origin/main)
+#        SWARM_BOARD_GATE_JOBS=<n>   use fewer CPUs than this process may use (1: one check at a time)
 set -u
 CALLER_PWD="$PWD"
 cd "$(dirname "$0")/.."
@@ -28,9 +30,13 @@ now_ms() {
   fi
 }
 started_ms="$(now_ms)"
+format_ms() {
+  local ms="$1"
+  [ "$ms" -lt 0 ] && ms=0
+  printf '%d.%d s' "$(( ms / 1000 ))" "$(( (ms % 1000) / 100 ))"
+}
 elapsed_line() {
-  local ms=$(( $(now_ms) - started_ms ))
-  printf 'total %d.%d s\n' "$(( ms / 1000 ))" "$(( (ms % 1000) / 100 ))"
+  printf 'total %s\n' "$(format_ms "$(( $(now_ms) - started_ms ))")"
 }
 
 fail_setup() {
@@ -44,14 +50,20 @@ FAST=0
 for arg in "$@"; do
   case "$arg" in
     --fast) FAST=1 ;;
-    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail_setup "unknown option: $arg" ;;
   esac
 done
 
-if ! validate_node_memory_mb "${SWARM_BOARD_NODE_TEST_MEMORY_MB:-}"; then
+if ! validate_positive_int "${SWARM_BOARD_NODE_TEST_MEMORY_MB:-}"; then
   fail_setup "invalid SWARM_BOARD_NODE_TEST_MEMORY_MB: ${SWARM_BOARD_NODE_TEST_MEMORY_MB}"
 fi
+if ! validate_positive_int "${SWARM_BOARD_GATE_JOBS:-}"; then
+  fail_setup "invalid SWARM_BOARD_GATE_JOBS: ${SWARM_BOARD_GATE_JOBS}"
+fi
+JOBS="$(/usr/bin/python3 -I -c 'import os, sys
+cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+print(min(cpus, int(sys.argv[1] or cpus)))' "${SWARM_BOARD_GATE_JOBS:-}")" || fail_setup "number of CPUs"
 if [ -n "${SWARM_BOARD_NODE:-}" ]; then
   NODE_BIN="$(resolve_node_bin "$CALLER_PWD" "$SWARM_BOARD_NODE")" \
     || fail_setup "node not executable: $SWARM_BOARD_NODE"
@@ -66,8 +78,10 @@ if [ -n "${SWARM_BOARD_DESKTOP_NODE_MODULES:-}" ]; then
   export SWARM_BOARD_DESKTOP_NODE_MODULES="$(resolve_caller_path "$CALLER_PWD" "$SWARM_BOARD_DESKTOP_NODE_MODULES")"
 fi
 
+dev_env_started_ms="$(now_ms)"
 DEV_ENV="${SWARM_BOARD_DEV_ENV:-swarm-board-dev}"
 DEV_PY="$(cd /var/tmp && hermes pm environment "$DEV_ENV" --requirement 'ruff>=0.8,<1' --requirement 'mypy>=1.13,<2' 2>/dev/null | tail -1)"
+dev_env_ms=$(( $(now_ms) - dev_env_started_ms ))
 GATE_TMP="${SWARM_BOARD_GATE_TMP:-/var/tmp/swarm-board-gate}"
 while [ "${GATE_TMP%/}" != "$GATE_TMP" ]; do GATE_TMP="${GATE_TMP%/}"; done
 case "$GATE_TMP" in
@@ -86,13 +100,13 @@ export PYTHONPYCACHEPREFIX="$GATE_TMP/pycache"
 failed=0
 LAST_OUT=""
 run_tmp=""
-step_pid=""
+declare -A step_pids=()
 handling_signal=0
 
 pid_alive() {
   local pid="$1" stat_line state
   [ -r "/proc/$pid/stat" ] || return 1
-  stat_line="$(< "/proc/$pid/stat")" || return 1
+  { stat_line="$(< "/proc/$pid/stat")"; } 2>/dev/null || return 1
   state="${stat_line##*) }"
   state="${state%% *}"
   [ "$state" != "Z" ] && [ "$state" != "X" ]
@@ -106,37 +120,25 @@ collect_descendants() {
   done
 }
 
-terminate_step_tree() {
-  local pid="$1"
-  [ -n "$pid" ] || return 0
-  local desc="" p waited=0
-  desc="$(collect_descendants "$pid")"
-  kill -TERM "$pid" 2>/dev/null || true
-  for p in $desc; do
-    kill -TERM "$p" 2>/dev/null || true
-  done
-  while [ "$waited" -lt 50 ]; do
-    local alive=0
-    if pid_alive "$pid"; then
-      alive=1
-    else
-      for p in $desc; do
-        if pid_alive "$p"; then
-          alive=1
-          break
-        fi
-      done
-    fi
-    [ "$alive" -eq 0 ] && break
-    sleep 0.1
+terminate_steps() {
+  local pids=("$@") desc=() p waited=0 alive=1
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  mapfile -t desc < <(for p in "${pids[@]}"; do collect_descendants "$p"; done)
+  kill -TERM "${pids[@]}" ${desc[@]+"${desc[@]}"} 2>/dev/null || true
+  while [ "$alive" -eq 1 ] && [ "$waited" -lt 50 ]; do
+    alive=0
+    for p in "${pids[@]}" ${desc[@]+"${desc[@]}"}; do
+      if pid_alive "$p"; then
+        alive=1
+        sleep 0.1
+        break
+      fi
+    done
     waited=$((waited + 1))
   done
-  desc="$(collect_descendants "$pid") $desc"
-  for p in $desc; do
-    kill -KILL "$p" 2>/dev/null || true
-  done
-  kill -KILL "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
+  mapfile -t -O "${#desc[@]}" desc < <(for p in "${pids[@]}"; do collect_descendants "$p"; done)
+  kill -KILL "${pids[@]}" ${desc[@]+"${desc[@]}"} 2>/dev/null || true
+  wait "${pids[@]}" 2>/dev/null || true
 }
 
 cleanup_run_tmp() {
@@ -155,40 +157,67 @@ handle_signal() {
   local sig="$1"
   [ "$handling_signal" -eq 0 ] || return 0
   handling_signal=1
-  trap - INT TERM HUP
-  if [ -n "$step_pid" ]; then
-    terminate_step_tree "$step_pid"
-    step_pid=""
-  fi
+  trap '' INT TERM HUP
+  terminate_steps ${step_pids[@]+"${step_pids[@]}"}
+  step_pids=()
   cleanup_run_tmp
   elapsed_line
   echo "GATE FAILED"
   exit "$((128 + sig))"
 }
 
-trap cleanup_run_tmp EXIT
+# Setup can fail while steps run, so every exit ends them before the folder goes.
+trap 'terminate_steps ${step_pids[@]+"${step_pids[@]}"}; cleanup_run_tmp' EXIT
 trap 'handle_signal 1' HUP
 trap 'handle_signal 2' INT
 trap 'handle_signal 15' TERM
 
-step() {
-  local name="$1"; shift
-  local step_out="$run_tmp/step.out"
-  local out rc=0
-  "$@" >"$step_out" 2>&1 &
-  step_pid=$!
-  wait "$step_pid" || rc=$?
-  step_pid=""
-  out="$(cat "$step_out" 2>/dev/null || true)"
-  rm -f "$step_out"
+# start <name> <command>...: run a step in the background, when fewer than JOBS steps run.
+# The step has a folder of its own with its output, its time and its TMPDIR.
+start() {
+  local name="$1" running pid; shift
+  local dir="$run_tmp/${name//[^a-z0-9]/-}"
+  while :; do
+    running=0
+    for pid in ${step_pids[@]+"${step_pids[@]}"}; do
+      if pid_alive "$pid"; then running=$((running + 1)); fi
+    done
+    [ "$running" -ge "$JOBS" ] || break
+    sleep 0.05
+  done
+  mkdir -p "$dir/tmp" || fail_setup "step directory setup"
+  (
+    step_started_ms="$(now_ms)"
+    rc=0
+    TMPDIR="$dir/tmp" "$@" >"$dir/out" 2>&1 || rc=$?
+    printf '%s' "$(( $(now_ms) - step_started_ms ))" > "$dir/ms"
+    exit "$rc"
+  ) &
+  step_pids[$name]=$!
+}
+
+# finish <name>: wait for a started step and print its result.
+finish() {
+  local name="$1" rc=0
+  local dir="$run_tmp/${name//[^a-z0-9]/-}"
+  wait "${step_pids[$name]}" || rc=$?
+  unset "step_pids[$name]"
+  LAST_OUT="$(cat "$dir/out" 2>/dev/null || true)"
   if [ "$rc" -eq 0 ]; then
     echo "ok    $name"
   else
     echo "FAIL  $name (rc=$rc)"
-    printf '%s\n' "$out" | tail -40 | sed 's/^/      /'
     failed=1
   fi
-  LAST_OUT="$out"
+  printf '      took %s\n' "$(format_ms "$(cat "$dir/ms" 2>/dev/null || echo 0)")"
+  if [ "$rc" -ne 0 ]; then
+    printf '%s\n' "$LAST_OUT" | tail -40 | sed 's/^/      /'
+  fi
+}
+
+step() {
+  start "$@"
+  finish "$1"
 }
 
 rule() {
@@ -206,6 +235,7 @@ if [ ! -x "$DEV_PY" ]; then
   fail_setup "dev environment ($DEV_ENV) could not be prepared"
 fi
 
+setup_started_ms="$(now_ms)"
 if ! run_tmp="$(mktemp -d "$GATE_TMP/run.XXXXXX" 2>/dev/null)" || [ -z "$run_tmp" ] || [ ! -d "$run_tmp" ]; then
   run_tmp=""
   fail_setup "run directory setup"
@@ -214,15 +244,52 @@ case "$run_tmp" in
   "$GATE_TMP"/?*) ;;
   *) run_tmp=""; fail_setup "run directory setup" ;;
 esac
-mkdir -p "$run_tmp/tmp" "$run_tmp/hermes-home" || fail_setup "run directory setup"
+mkdir -p "$run_tmp/tmp" "$run_tmp/hermes-home" "$run_tmp/python3-home" || fail_setup "run directory setup"
 seed_isolated_hermes_home "$run_tmp/hermes-home" || fail_setup "run directory setup"
+seed_isolated_hermes_home "$run_tmp/python3-home" || fail_setup "run directory setup"
 export TMPDIR="$run_tmp/tmp"
+setup_ms=$(( $(now_ms) - setup_started_ms ))
+printf '      dev env setup took %s\n' "$(format_ms "$dev_env_ms")"
+printf '      setup took %s\n' "$(format_ms "$setup_ms")"
 
 DEV_BIN="$(dirname "$DEV_PY")"
+/usr/bin/python3 -I -B - "$NODE_BIN" "$DEV_BIN" <<'PY' || fail_setup "gate provenance"
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def output(*argv):
+    return subprocess.check_output(argv).rstrip(b"\n")
+
+
+tree = "dirty"
+if not output("git", "status", "--porcelain", "--untracked-files=normal"):
+    tree = output("git", "rev-parse", "HEAD^{tree}").decode("ascii")
+
+node, dev_bin = sys.argv[1], Path(sys.argv[2])
+desktop = Path(os.environ.get("SWARM_BOARD_DESKTOP_DIR") or "/usr/local/lib/hermes-agent/apps/desktop")
+# `hermes --version` also checks for updates and writes a profile cache.
+install = Path(os.environ.get("HERMES_INSTALL_DIR") or "/usr/local/lib/hermes-agent").resolve()
+stamp = (install / "install-stamp.json").read_bytes()
+version = json.loads(stamp)["displayVersion"]
+if not isinstance(version, str) or not version.strip():
+    raise ValueError("invalid Hermes displayVersion")
+hermes = version.encode()
+stamp_hash = hashlib.sha256(stamp).hexdigest().encode()
+
+inputs = [
+    output(sys.executable, "--version"), hermes, stamp_hash, output(node, "--version"),
+    os.fsencode(desktop.resolve()), output(dev_bin / "ruff", "--version"), output(dev_bin / "mypy", "--version"),
+]
+fingerprint = hashlib.sha256(b"\0".join(inputs)).hexdigest()
+print(f"      tree={tree} toolchain={fingerprint}")
+PY
 step "ruff check" "$DEV_BIN/ruff" check .
 step "ruff format --check" "$DEV_BIN/ruff" format --check .
-step "mypy --strict" "$DEV_BIN/mypy"
-
 tripwire="$run_tmp/tripwire"
 tripwire_log="$run_tmp/tripwire.log"
 mkdir -p "$tripwire" || fail_setup "tripwire directory setup"
@@ -237,26 +304,6 @@ for tool in gh ssh curl; do
 done
 : > "$tripwire_log" || fail_setup "tripwire log setup"
 
-step "unit tests (python3)" env PATH="$tripwire:$PATH" SWARM_BOARD_TRIPWIRE_LOG="$tripwire_log" \
-  /usr/bin/python3 -I -m unittest discover -s tests -t . -v
-count="$(printf '%s\n' "$LAST_OUT" | sed -n 's/^Ran \([0-9]*\) tests\?.*/\1/p' | tail -1)"
-if [ -z "$count" ] || [ "$count" -eq 0 ]; then
-  echo "FAIL  unit tests ran 0 tests"
-  failed=1
-else
-  echo "      $count tests"
-fi
-
-step "unit tests (hermes runtime)" env HERMES_HOME="$run_tmp/hermes-home" PATH="$tripwire:$PATH" SWARM_BOARD_TRIPWIRE_LOG="$tripwire_log" \
-  hermes --run-module unittest discover -s tests -t . -v
-count="$(printf '%s\n' "$LAST_OUT" | sed -n 's/^Ran \([0-9]*\) tests\?.*/\1/p' | tail -1)"
-if [ -z "$count" ] || [ "$count" -eq 0 ]; then
-  echo "FAIL  unit tests (hermes runtime) ran 0 tests"
-  failed=1
-else
-  echo "      $count tests"
-fi
-
 node_check_desktop() {
   local files=(desktop/*.js) file
   [ -e "${files[0]}" ] || { echo "no desktop/*.js to check"; return 1; }
@@ -264,20 +311,52 @@ node_check_desktop() {
     "$NODE_BIN" --check "$file" || return 1
   done
 }
-step "node --check desktop/*.js" node_check_desktop
 node_test_env=(-u HERMES_HOME "PATH=$tripwire:$PATH" "SWARM_BOARD_TRIPWIRE_LOG=$tripwire_log")
 if [ -n "${SWARM_BOARD_NODE_TEST_MEMORY_MB:-}" ]; then
   node_test_env+=("NODE_OPTIONS=${NODE_OPTIONS:+${NODE_OPTIONS} }--max-old-space-size=${SWARM_BOARD_NODE_TEST_MEMORY_MB}")
 fi
-step "node --test tests/desktop" env "${node_test_env[@]}" \
-  "$NODE_BIN" --test --test-reporter=spec --test-timeout=60000 tests/desktop/*.test.mjs
-count="$(printf '%s\n' "$LAST_OUT" | desktop_test_count)"
-if [ -z "$count" ] || [ "$count" -eq 0 ]; then
-  echo "FAIL  desktop tests ran 0 tests"
-  failed=1
-else
-  echo "      $count desktop tests"
+
+# The Desktop tests are most of the work, so they get all CPUs but one, as node --test does by itself.
+# A quarter of the CPUs for each Python ends both before them. That is more processes than CPUs for a
+# while; a lower priority for the Desktop tests would put them behind all other work of a busy host.
+start "node --test tests/desktop" env "${node_test_env[@]}" \
+  "$NODE_BIN" --test --test-concurrency="$(( JOBS > 1 ? JOBS - 1 : 1 ))" --test-reporter=spec --test-timeout=60000 \
+  tests/desktop/*.test.mjs
+# start_unit_tests <step name> <Hermes home> <python command>...
+start_unit_tests() {
+  local name="$1" home="$2"; shift 2
+  start "$name" env HERMES_HOME="$home" PATH="$tripwire:$PATH" SWARM_BOARD_TRIPWIRE_LOG="$tripwire_log" \
+    SWARM_BOARD_TEST_PARTS_AT_ONCE="$(( JOBS > 4 ? JOBS / 4 : 1 ))" SWARM_BOARD_TEST_FOLDER="$home-parts" \
+    "$@" unittest discover -s scripts -p unit_test_parts.py
+}
+start_unit_tests "unit tests (hermes runtime)" "$run_tmp/hermes-home" hermes --run-module
+start_unit_tests "unit tests (python3)" "$run_tmp/python3-home" /usr/bin/python3 -I -m
+start "mypy --strict" "$DEV_BIN/mypy"
+start "node --check desktop/*.js" node_check_desktop
+
+# finish_tests <step name> <function that reads the count> <words after the count> <name in the 0 tests line>
+finish_tests() {
+  local name="$1" counter="$2" words="$3" label="$4" count
+  finish "$name"
+  count="$(printf '%s\n' "$LAST_OUT" | "$counter")"
+  if [ -z "$count" ] || [ "$count" -eq 0 ]; then
+    echo "FAIL  $label ran 0 tests"
+    failed=1
+  else
+    echo "      $count $words"
+  fi
+}
+finish "mypy --strict"
+finish_tests "unit tests (python3)" unit_test_count "tests" "unit tests"
+finish_tests "unit tests (hermes runtime)" unit_test_count "tests" "unit tests (hermes runtime)"
+# The plugin check uses the Hermes home of the step above, because a new one costs 23 s and the network.
+# So it starts only now, when no other step uses that home.
+if [ "$FAST" -eq 0 ]; then
+  start "plugin check (discovery, doctor, validate)" env SWARM_BOARD_CHECK_HOME="$run_tmp/hermes-home" \
+    scripts/check-plugin.sh
 fi
+finish "node --check desktop/*.js"
+finish_tests "node --test tests/desktop" desktop_test_count "desktop tests" "desktop tests"
 
 if [ ! -r "$tripwire_log" ]; then
   echo "FAIL  unit tests do not reach network commands (tripwire log missing)"
@@ -287,8 +366,7 @@ else
 fi
 
 if [ "$FAST" -eq 0 ]; then
-  step "plugin check (discovery, doctor, validate)" env SWARM_BOARD_CHECK_HOME="$run_tmp/hermes-home" \
-    scripts/check-plugin.sh
+  finish "plugin check (discovery, doctor, validate)"
   plugin_warns="$(printf '%s\n' "$LAST_OUT" | grep -E '^warn  ' || true)"
   if [ -n "$plugin_warns" ]; then
     printf '%s\n' "$plugin_warns" | sed 's/^/      /'

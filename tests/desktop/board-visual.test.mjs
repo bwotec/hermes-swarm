@@ -16,6 +16,7 @@ import {
   setup,
   textOf,
   type,
+  readMarkKey,
 } from './harness.mjs'
 import { clearScopeByChip, setScopeFrom, setScopeTo } from './board-scope.mjs'
 
@@ -237,10 +238,10 @@ test('body @mentions and #seq references are non-underlined chips and #seq still
 test('unread divider uses accent ink with a hairline and tints only rows after it', async () => {
   const { pane } = await openBoard(
     [{ text: 'one' }, { text: 'two' }, { text: 'three' }, { text: 'four' }],
-    { beforeBoard: (env) => env.ctx.storage.set('readMark.sw1', 2) },
+    { beforeBoard: (env) => env.ctx.storage.set(readMarkKey(), 2) },
   )
   const divider = requireEl(pane, '[data-unread-divider]')
-  assert.equal(divider.nextElementSibling?.getAttribute('data-seq'), '3')
+  assert.equal(divider.previousElementSibling?.getAttribute('data-seq'), '3')
   assert.match(textOf(divider), /New since your last visit/)
   assert.equal(divider.style.color, 'var(--portal-text-brand, var(--ui-accent))')
   assert.doesNotMatch(divider.getAttribute('style') ?? '', /--ui-red/)
@@ -348,14 +349,14 @@ test('Member chip filters to posts authored by or mentioning that Member, plus @
   const chip = requireEl(pane, '[data-member-chip="impl-1"]')
   await click(chip)
   assert.equal(chip.getAttribute('aria-pressed'), 'true')
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3])
+  assert.deepEqual(shownSeqs(pane), [3, 2, 1])
 
   await click(chip)
   assert.equal(chip.getAttribute('aria-pressed'), 'false')
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3, 4])
+  assert.deepEqual(shownSeqs(pane), [4, 3, 2, 1])
 })
 
-test('Follow switch stays on across scroll and #seq jump, scrolls to latest when switched back on, and pill returns after jump', async () => {
+test('Follow switch stays on across scroll and #seq jump, scrolls to the newest edge when switched back on, and pill returns after jump', async () => {
   fakeFeedLayout({ clientHeight: 300, postHeight: 100 })
   const posts = Array.from({ length: 10 }, (_, i) => ({
     author: 'impl-1',
@@ -377,18 +378,18 @@ test('Follow switch stays on across scroll and #seq jump, scrolls to latest when
   await click(follow)
   const feed = requireEl(pane, '[data-board-feed]')
   assert.equal(follow.getAttribute('aria-checked'), 'true')
-  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight)
+  assert.equal(feed.scrollTop, 0)
 
   await click(button(postOf(pane, 10), '#1'))
   assert.equal(follow.getAttribute('aria-checked'), 'true')
-  assert.equal(feed.scrollTop < feed.scrollHeight - feed.clientHeight, true)
+  assert.equal(feed.scrollTop > 0, true)
 
   await click(requireEl(pane, '[data-jump-latest]'))
   assert.equal(follow.getAttribute('aria-checked'), 'true')
-  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight)
+  assert.equal(feed.scrollTop, 0)
 })
 
-test('floating Jump to latest pill is hidden at bottom, floats over the feed when scrolled up, and jumps to bottom', async () => {
+test('floating Jump to latest pill is hidden at the top, floats over the feed when scrolled down, and jumps to the top', async () => {
   fakeFeedLayout({ clientHeight: 300, postHeight: 100 })
   const posts = Array.from({ length: 10 }, (_, i) => ({ author: 'impl-1', text: `post ${i + 1}` }))
   const { pane } = await openBoard(posts)
@@ -406,7 +407,7 @@ test('floating Jump to latest pill is hidden at bottom, floats over the feed whe
   assert.equal(pill.parentElement?.style.position, 'relative')
 
   await click(pill)
-  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight)
+  assert.equal(feed.scrollTop, 0)
   assert.equal(absent(pane, '[data-jump-latest]'), true)
 })
 
@@ -426,7 +427,7 @@ test('pt-BR uses the approved Board labels for search, Follow, folding, unread d
   }))
   const { pane } = await openBoard(posts, {
     language: 'pt-BR',
-    beforeBoard: (env) => env.ctx.storage.set('readMark.sw1', 8),
+    beforeBoard: (env) => env.ctx.storage.set(readMarkKey(), 8),
   })
 
   const search = requireEl(pane, '[data-board-search]')

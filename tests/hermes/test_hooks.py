@@ -18,9 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from swarm_board import register
-from swarm_board.core import SwarmBoard
+from swarm_board.core import MemberDispatch, SwarmBoard
 from tests.hermes.fake_ctx import (
     FakePluginContext,
+    api_request_error_payload,
+    human_input_payload,
+    on_session_end_payload,
+    on_tool_start_payload,
+    post_api_request_payload,
     post_tool_call_payload,
     pre_api_request_payload,
     pre_llm_call_payload,
@@ -168,6 +173,7 @@ class TestContinueOfACheckedInMember(HookTestCase):
         super().setUp()
         self.sid = self.start_swarm()
         self.spawn("sa-0-a", "child-a", goal=self.GOAL)
+        self.core().record_member_dispatches(self.sid, (MemberDispatch("impl-1", "sa-0-a"),))
 
     def stop(self) -> None:
         self.ctx.fire(
@@ -237,15 +243,15 @@ class TestFirstParentDecides(HookTestCase):
             {
                 "action": "start",
                 "title": "First parent",
-                "members": [{"name": n, "role": "scout"} for n in ("a", "b", "c")],
+                "members": [{"name": n, "role": "scout"} for n in ("aa", "bb", "cc")],
             },
             session_id=LEAD,
             conversation_id=LEAD_CONV,
         )
         self.assertTrue(started["ok"], started)
         self.sid: str = started["swarm_id"]
-        self.spawn("sa-0-a", "sess-a", goal=self.marker("a"))
-        self.spawn("sa-1-b", "sess-b", goal=self.marker("b"))
+        self.spawn("sa-0-a", "sess-a", goal=self.marker("aa"))
+        self.spawn("sa-1-b", "sess-b", goal=self.marker("bb"))
         self.ctx.fire(
             "subagent_stop", **subagent_stop_payload(parent_session_id=LEAD, child_session_id="sess-b")
         )
@@ -284,9 +290,9 @@ class TestFirstParentDecides(HookTestCase):
             self.assertFalse(result["ok"], (name, result))
 
     def test_continued_member_subagent_with_a_marker_for_a_stopped_slot(self) -> None:
-        self.member_started("sa-0-g", "sess-g", self.marker("b"))
-        self.lead_continues("sa-0-g", "sess-g", self.marker("b"))
-        self.assertEqual(self.slot("b"), ("stopped", "sa-1-b"))
+        self.member_started("sa-0-g", "sess-g", self.marker("bb"))
+        self.lead_continues("sa-0-g", "sess-g", self.marker("bb"))
+        self.assertEqual(self.slot("bb"), ("stopped", "sa-1-b"))
         self.assertEqual(self.post("I am b now", "sa-0-g", "sess-g")["error"], "not_bound")
         self.assertEqual(
             self.ctx.call_as_child(
@@ -294,49 +300,49 @@ class TestFirstParentDecides(HookTestCase):
             )["error"],
             "not_bound",
         )
-        self.assert_refused("sa-0-g", "sess-g", "b", "c")
-        self.assertTrue(self.checkin("b", "sa-1-b", "sess-b", swarm_id=self.sid)["ok"])
+        self.assert_refused("sa-0-g", "sess-g", "bb", "cc")
+        self.assertTrue(self.checkin("bb", "sa-1-b", "sess-b", swarm_id=self.sid)["ok"])
 
     def test_continued_member_subagent_with_a_marker_for_a_planned_slot(self) -> None:
-        self.member_started("sa-0-g", "sess-g", self.marker("c"))
-        self.lead_continues("sa-0-g", "sess-g", self.marker("c"))
-        self.assertEqual(self.slot("c"), ("planned", None))
-        self.assert_refused("sa-0-g", "sess-g", "c")
+        self.member_started("sa-0-g", "sess-g", self.marker("cc"))
+        self.lead_continues("sa-0-g", "sess-g", self.marker("cc"))
+        self.assertEqual(self.slot("cc"), ("planned", None))
+        self.assert_refused("sa-0-g", "sess-g", "cc")
 
     def test_continued_member_subagent_without_a_marker(self) -> None:
         self.member_started("sa-0-g", "sess-g", "Help me with the parser.")
         self.lead_continues("sa-0-g", "sess-g", "Help me with the parser.")
-        self.assert_refused("sa-0-g", "sess-g", "c")
-        self.assertEqual(self.slot("c"), ("planned", None))
+        self.assert_refused("sa-0-g", "sess-g", "cc")
+        self.assertEqual(self.slot("cc"), ("planned", None))
 
     def test_continued_subagent_of_a_killed_member(self) -> None:
-        self.member_started("sa-0-g", "sess-g", self.marker("c"))
+        self.member_started("sa-0-g", "sess-g", self.marker("cc"))
         killed = self.ctx.call_as_lead(
-            "swarm_admin", {"action": "kill", "member": "a"}, session_id=LEAD, conversation_id=LEAD_CONV
+            "swarm_admin", {"action": "kill", "member": "aa"}, session_id=LEAD, conversation_id=LEAD_CONV
         )
         self.assertTrue(killed["ok"], killed)
-        self.lead_continues("sa-0-g", "sess-g", self.marker("c"))
-        self.assertEqual(self.slot("c"), ("planned", None))
-        self.assert_refused("sa-0-g", "sess-g", "b", "c")
+        self.lead_continues("sa-0-g", "sess-g", self.marker("cc"))
+        self.assertEqual(self.slot("cc"), ("planned", None))
+        self.assert_refused("sa-0-g", "sess-g", "bb", "cc")
 
     def test_continued_great_grandchild(self) -> None:
         self.member_started("sa-0-g", "sess-g", "Split the work.")
-        self.member_started("sa-0-h", "sess-h", self.marker("c"), by=("sess-g", "sa-0-g"))
-        self.lead_continues("sa-0-h", "sess-h", self.marker("c"))
-        self.assertEqual(self.slot("c"), ("planned", None))
-        self.assert_refused("sa-0-h", "sess-h", "b", "c")
+        self.member_started("sa-0-h", "sess-h", self.marker("cc"), by=("sess-g", "sa-0-g"))
+        self.lead_continues("sa-0-h", "sess-h", self.marker("cc"))
+        self.assertEqual(self.slot("cc"), ("planned", None))
+        self.assert_refused("sa-0-h", "sess-h", "bb", "cc")
 
     def test_the_record_survives_a_new_process_on_the_same_database(self) -> None:
-        self.member_started("sa-0-g", "sess-g", self.marker("c"))
+        self.member_started("sa-0-g", "sess-g", self.marker("cc"))
         reloaded = FakePluginContext(db_path=self.db_path, clock=self.ctx.clock)
         register(reloaded)
-        self.lead_continues("sa-0-g", "sess-g", self.marker("c"), ctx=reloaded)
-        self.assertEqual(self.slot("c"), ("planned", None))
-        self.assert_refused("sa-0-g", "sess-g", "c", ctx=reloaded)
-        self.spawn("sa-3-d", "sess-d", goal="Markerless brief.", ctx=reloaded)
+        self.lead_continues("sa-0-g", "sess-g", self.marker("cc"), ctx=reloaded)
+        self.assertEqual(self.slot("cc"), ("planned", None))
+        self.assert_refused("sa-0-g", "sess-g", "cc", ctx=reloaded)
+        self.spawn("sa-3-d", "", goal=self.marker("cc"), ctx=reloaded)
         result = reloaded.call_as_child(
             "swarm_read",
-            {"action": "checkin", "swarm_id": self.sid, "member": "c"},
+            {"action": "checkin", "swarm_id": self.sid, "member": "cc"},
             session_id="sess-d",
             conversation_id=LEAD_CONV,
             task_id="sa-3-d",
@@ -347,14 +353,14 @@ class TestFirstParentDecides(HookTestCase):
         self.ctx.fire(
             "subagent_stop", **subagent_stop_payload(parent_session_id=LEAD, child_session_id="sess-a")
         )
-        self.lead_continues("sa-0-a", "sess-a", self.marker("a"))  # the Lead's own direct child
-        self.assertEqual(self.slot("a"), ("running", "sa-0-a"))
-        self.assertEqual(len(self.core().list_member_runs(self.sid, member="a")), 2)
-        self.spawn("sa-3-d", "sess-d", goal="Markerless brief.")
-        self.assertTrue(self.checkin("c", "sa-3-d", "sess-d", swarm_id=self.sid)["ok"])
+        self.lead_continues("sa-0-a", "sess-a", self.marker("aa"))  # the Lead's own direct child
+        self.assertEqual(self.slot("aa"), ("running", "sa-0-a"))
+        self.assertEqual(len(self.core().list_member_runs(self.sid, member="aa")), 2)
+        self.spawn("sa-3-d", "", goal=self.marker("cc"))
+        self.assertTrue(self.checkin("cc", "sa-3-d", "sess-d", swarm_id=self.sid)["ok"])
         before = self.dump()
         self.spawn(
-            "sa-9-x", "sess-x", parent="unrelated-session", parent_task="sa-8-y", goal=self.marker("c")
+            "sa-9-x", "sess-x", parent="unrelated-session", parent_task="sa-8-y", goal=self.marker("cc")
         )
         self.spawn("sa-9-z", "sess-z", parent="unrelated-session", goal="anything")
         self.assertEqual(self.dump(), before)
@@ -417,7 +423,11 @@ class TestSubagentStop(HookTestCase):
         }
         for status, end_status in expected.items():
             self.spawn("sa-0-impl", "child-impl", goal=self.goal)
-            self.stop(child_status=status)
+            stop = subagent_stop_payload(
+                parent_session_id=LEAD, child_session_id="child-impl", child_status=status
+            )
+            stop["duration_ms"] = 0
+            self.ctx.fire("subagent_stop", **stop)
             run = self.core().list_member_runs(self.sid, member="impl-1")[-1]
             self.assertEqual(run.end_status, end_status, status)
 
@@ -611,6 +621,7 @@ class TestPreLlmCall(HookTestCase):
         self.assertIsNone(self.lead_turn())
 
     def test_unread_coordinator_mention_is_summarized_without_moving_the_cursor(self) -> None:
+        self.lead_turn()  # the begin of a turn is written once; the summary itself writes nothing
         self.post("@coordinator which grammar should I target?", "sa-0-impl", "child-impl")
         before = self.dump()
         text = self.context()
@@ -634,7 +645,9 @@ class TestPreLlmCall(HookTestCase):
         self.assertTrue(run.ended_with_unread)
         text = self.context()
         self.assertIn("@impl-1", text)
-        self.assertIn('delegate_task(action="continue", subagent_id="sa-0-impl")', text)
+        self.assertIn(
+            'delegate_task(action="continue", subagent_id="sa-0-impl", message="<next instruction>")', text
+        )
 
     def test_stall_from_the_projection_is_reported(self) -> None:
         self.ctx.set_setting("stall_minutes", 2)
@@ -734,12 +747,19 @@ class TestSubagentPromptSection(HookTestCase):
         self.assertEqual(self.render(), "")
 
 
-SIX_HOOKS = {
+ALL_HOOKS = {
+    "pre_tool_call",
     "subagent_start",
     "subagent_stop",
     "post_tool_call",
     "pre_llm_call",
     "pre_api_request",
+    "post_api_request",
+    "api_request_error",
+    "on_session_end",
+    "on_tool_start",
+    "on_human_input_request",
+    "on_human_input_resolved",
     "transform_llm_output",
 }
 ID_KEYS = ("parent_session_id", "child_session_id", "child_subagent_id", "session_id")
@@ -781,18 +801,17 @@ class _CountingConfigCtx(FakePluginContext):
 
 
 class TestRegistrationAndFailOpen(HookTestCase):
-    def test_manifest_declares_exactly_the_six_hooks(self) -> None:
+    def test_manifest_declares_exactly_the_hooks(self) -> None:
         manifest = (Path(__file__).resolve().parents[2] / "plugin.yaml").read_text(encoding="utf-8")
         declared = next(line for line in manifest.splitlines() if line.startswith("provides_hooks:"))
         names = {n.strip() for n in declared.split("[", 1)[1].rstrip("]").split(",") if n.strip()}
-        self.assertEqual(names, SIX_HOOKS)
-        self.assertEqual(set(self.ctx.hooks), SIX_HOOKS)
+        self.assertEqual(names, ALL_HOOKS)
+        self.assertEqual(set(self.ctx.hooks), ALL_HOOKS)
         self.assertEqual({len(callbacks) for callbacks in self.ctx.hooks.values()}, {1})
-        for excluded in ("transform_tool_result", "pre_tool_call", "on_session_end"):
-            self.assertNotIn(excluded, manifest)
+        self.assertNotIn("transform_tool_result", manifest)
 
     def test_no_database_no_file_and_no_folder_for_any_hook(self) -> None:
-        for hook in SIX_HOOKS:
+        for hook in ALL_HOOKS:
             for payload in (*MALFORMED, self._realistic(hook)):
                 self.assertIn(self.ctx.fire(hook, **payload), ([None],), (hook, payload))
         self.assertEqual(list(self.root.iterdir()), [])
@@ -825,6 +844,13 @@ class TestRegistrationAndFailOpen(HookTestCase):
             ),
             "pre_llm_call": pre_llm_call_payload(session_id="other-lead"),
             "pre_api_request": pre_api_request_payload(session_id="o-1"),
+            "post_api_request": post_api_request_payload(session_id="o-1"),
+            "api_request_error": api_request_error_payload(session_id="o-1", reason="auth"),
+            "on_session_end": on_session_end_payload(session_id="o-1", failure_class="auth"),
+            "on_human_input_request": human_input_payload(session_id="other-lead", request_id="r"),
+            "on_human_input_resolved": human_input_payload(
+                session_id="other-lead", request_id="r", outcome="submitted"
+            ),
             "transform_llm_output": transform_llm_output_payload(
                 response_text="Other reply.", session_id="other-lead"
             ),
@@ -838,7 +864,7 @@ class TestRegistrationAndFailOpen(HookTestCase):
         broken = FakePluginContext(db_path=self.root)  # a directory, not a database file
         register(broken)
         for ctx in (self.ctx, broken):
-            for hook in SIX_HOOKS:
+            for hook in ALL_HOOKS:
                 for payload in (*MALFORMED, self._realistic(hook)):
                     ctx.fire(hook, **payload)  # raising here fails the test
             for info in ({}, {"platform": "subagent", "conversation_id": 5}, {"platform": "subagent"}):
@@ -865,8 +891,17 @@ class TestRegistrationAndFailOpen(HookTestCase):
             "post_tool_call": post_tool_call_payload(
                 session_id=LEAD, tool_name="delegate_task", args={}, result=_background("deleg_r", ["sa-0-r"])
             ),
+            "pre_tool_call": {"tool_name": "delegate_task", "session_id": LEAD, "args": {"tasks": []}},
+            "on_tool_start": on_tool_start_payload(session_id="r-1", tool_name="patch", task_id="sa-0-r"),
             "pre_llm_call": pre_llm_call_payload(session_id=LEAD),
             "pre_api_request": pre_api_request_payload(session_id="r-1"),
+            "post_api_request": post_api_request_payload(session_id="r-1"),
+            "api_request_error": api_request_error_payload(session_id="r-1", reason="auth"),
+            "on_session_end": on_session_end_payload(session_id="r-1", failure_class="auth"),
+            "on_human_input_request": human_input_payload(session_id=LEAD, request_id="r"),
+            "on_human_input_resolved": human_input_payload(
+                session_id=LEAD, request_id="r", outcome="submitted"
+            ),
             "transform_llm_output": transform_llm_output_payload(
                 response_text="Lead reply.", session_id=LEAD
             ),
@@ -878,20 +913,18 @@ class TestCheckinRestrictedToLeadChildren(HookTestCase):
         super().setUp()
         self.sid = self.start_swarm()
 
-    def test_recorded_direct_child_without_marker_checks_in_to_a_planned_slot(self) -> None:
+    def test_recorded_direct_child_without_marker_cannot_check_in_to_a_planned_slot(self) -> None:
         self.spawn("sa-0-a", "child-a", goal="Paraphrased brief without the marker.")
         result = self.checkin("impl-1", "sa-0-a", "child-a", swarm_id=self.sid)
-        self.assertEqual(
-            result,
-            {
-                "ok": True,
-                "swarm_id": self.sid,
-                "member": "impl-1",
-                "run_state": "running",
-                "subagent_id": "sa-0-a",
-                "child_session_id": "child-a",
-            },
-        )
+        self.assertEqual(result.get("error"), "authorization_error", result)
+        self.assertIn("dispatched without a marker", result["message"])
+        self.assertIn("no slot", result["message"])
+        self.assertIn("final answer", result["message"])
+        slot = self.core().get_member(self.sid, "impl-1")
+        assert slot is not None
+        self.assertEqual((slot.run_state, slot.subagent_id), ("planned", None))
+        self.assertEqual(self.core().list_member_runs(self.sid), ())
+        self.assertEqual(self.post("Still here", "sa-0-a", "child-a")["error"], "not_bound")
 
     def test_child_of_a_member_is_refused(self) -> None:
         self.spawn("sa-0-a", "child-a", goal=f"[swarm:{self.sid} member:impl-1] Build.")
@@ -918,18 +951,21 @@ class TestCheckinRestrictedToLeadChildren(HookTestCase):
         self.assertIn("delegate_task", result["message"])
 
     def test_stopped_slot_is_reclaimed_only_by_its_owner(self) -> None:
-        self.spawn("sa-0-a", "child-a")
+        self.spawn("sa-0-a", "", goal=f"[swarm:{self.sid} member:impl-1]")
         self.spawn("sa-1-b", "child-b")
         self.assertTrue(self.checkin("impl-1", "sa-0-a", "child-a", swarm_id=self.sid)["ok"])
         self.core().finish_member_run("child-a")
         other = self.checkin("impl-1", "sa-1-b", "child-b", swarm_id=self.sid)
         self.assertEqual(other["error"], "conflict")
-        self.assertIn('delegate_task(action="continue", subagent_id="sa-0-a")', other["message"])
+        self.assertIn(
+            'delegate_task(action="continue", subagent_id="sa-0-a", message="<next instruction>")',
+            other["message"],
+        )
         self.assertTrue(self.checkin("impl-1", "sa-0-a", "child-a", swarm_id=self.sid)["ok"])
         self.assertEqual(self.post("still me", "sa-0-a", "child-a")["author"], "impl-1")
 
-    def test_record_survives_a_plugin_reload_and_adds_no_table(self) -> None:
-        self.spawn("sa-0-a", "child-a")
+    def test_record_survives_a_plugin_reload_and_adds_no_extra_table(self) -> None:
+        self.spawn("sa-0-a", "", goal=f"[swarm:{self.sid} member:rev-1]")
         reloaded = FakePluginContext(db_path=self.db_path, clock=self.ctx.clock)
         register(reloaded)
         result = reloaded.call_as_child(
@@ -947,7 +983,24 @@ class TestCheckinRestrictedToLeadChildren(HookTestCase):
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
                 )
             }
-        self.assertEqual(tables, {"swarms", "members", "member_runs", "messages", "cursors", "audit_events"})
+        self.assertEqual(
+            tables,
+            {
+                "swarms",
+                "members",
+                "member_runs",
+                "messages",
+                "cursors",
+                "audit_events",
+                "thread_events",
+                "plan_keys",
+                "decisions",
+                "decision_images",
+                "read_receipts",
+                "post_keys",
+                "post_pictures",
+            },
+        )
 
 
 class _ExplodingStr(str):

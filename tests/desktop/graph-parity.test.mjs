@@ -22,7 +22,7 @@ import {
   settle,
   setup,
 } from './harness.mjs'
-import { fourThreadSwarm, mockGraphWidth, openGraph, req, stubReducedMotion } from './colony-port.mjs'
+import { byThread, fourThreadSwarm, mockGraphWidth, openGraph, req, stubReducedMotion } from './colony-port.mjs'
 
 const plugin = await import(new URL(`file://${PLUGIN_PATH}`).href)
 const GraphTab = plugin.TABS.find((entry) => entry.id === 'graph').view
@@ -570,16 +570,16 @@ test('B. Replay dot travel eligibility stays latched for the active step on mid-
 test('C. Resizing while Mentions is open clamps stored Colony zoom and preserves selection on return', async (t) => {
   const resizeCases = [
     {
-      name: '356 -> 876 -> 356 (380->900->380 pane stage: widens to full fit and returns narrow)',
+      name: '356 -> 876 -> 356 (380->900->380 pane stage: widens to full fit and returns narrow, zoom kept)',
       start: 356,
       excursion: [876, 356],
-      expectZoomed: 'false',
+      expectZoomed: 'true',
     },
     {
-      name: '380 -> 900 -> 380 (widens to full fit and returns narrow)',
+      name: '380 -> 900 -> 380 (widens to full fit and returns narrow, zoom kept)',
       start: 380,
       excursion: [900, 380],
-      expectZoomed: 'false',
+      expectZoomed: 'true',
     },
     {
       name: '380 -> 460 -> 420 (modest widen + correction clamps to zmax(460))',
@@ -616,14 +616,14 @@ test('C. Resizing while Mentions is open clamps stored Colony zoom and preserves
         'precondition: Zoom in once zooms Colony',
       )
 
-      await click(req(pane, '[data-colony-cell="thread-0"]'))
+      await click(req(pane, '[data-colony-cell="job:Checkout pipeline validation"]'))
       assert.deepEqual(
         {
-          cardOpen: !absent(pane, '[data-colony-card="thread-0"]'),
-          selectedAttr: req(pane, '[data-colony-cell="thread-0"]').getAttribute('data-selected'),
+          cardOpen: !absent(pane, '[data-colony-card="job:Checkout pipeline validation"]'),
+          selectedAttr: req(pane, '[data-colony-cell="job:Checkout pipeline validation"]').getAttribute('data-selected'),
         },
         { cardOpen: true, selectedAttr: 'true' },
-        'precondition: thread-0 is selected before switching to Mentions',
+        'precondition: the first job cell is selected before switching to Mentions',
       )
 
       await click(req(pane, '[data-graph-view="mentions"]'))
@@ -646,8 +646,8 @@ test('C. Resizing while Mentions is open clamps stored Colony zoom and preserves
         {
           radius: radiusOf(pane),
           zoomed: req(pane, '[data-colony-scroll]').getAttribute('data-zoomed'),
-          cardOpen: !absent(pane, '[data-colony-card="thread-0"]'),
-          selectedAttr: req(pane, '[data-colony-cell="thread-0"]').getAttribute('data-selected'),
+          cardOpen: !absent(pane, '[data-colony-card="job:Checkout pipeline validation"]'),
+          selectedAttr: req(pane, '[data-colony-cell="job:Checkout pipeline validation"]').getAttribute('data-selected'),
         },
         {
           radius: Number(expectedLayout.R.toFixed(2)),
@@ -655,7 +655,7 @@ test('C. Resizing while Mentions is open clamps stored Colony zoom and preserves
           cardOpen: true,
           selectedAttr: 'true',
         },
-        `${tc.name}: returning to Colony uses clamped zoom and preserves thread-0 selection`,
+        `${tc.name}: returning to Colony uses clamped zoom and preserves the first job cell selection`,
       )
     })
   }
@@ -665,13 +665,20 @@ test('C. Resizing while Mentions is open clamps stored Colony zoom and preserves
 
 const handleCount = (root) => root.querySelectorAll('[data-colony-handle]').length
 
+// The first stream keeps the four-thread Swarm's first title, so alpha-1 keeps its job cell in both shapes.
 function planWithThreads(n, goal = `${n} streams`) {
   const tasks = fourThreadSwarm().plan.threads.flatMap((thread) => thread.tasks)
-  const threads = Array.from({ length: n }, (_, i) => ({ title: `Stream ${i + 1}`, tasks: [] }))
+  const threads = Array.from({ length: n }, (_, i) => ({ title: i === 0 ? 'Checkout pipeline validation' : `Stream ${i + 1}`, tasks: [] }))
   tasks.forEach((task, index) => {
     threads[index % n].tasks.push({ ...task })
   })
   return { goal, threads }
+}
+
+/** A Plan change regroups the Members by job: each Member takes its new thread's title as its route. */
+function regroup(env, plan, members = fourThreadSwarm().members) {
+  env.backend.setPlan('sw1', plan)
+  env.backend.setMembers('sw1', byThread({ members, plan }).members)
 }
 
 async function runColonyZoomScenario({
@@ -687,7 +694,7 @@ async function runColonyZoomScenario({
   try {
     const { env, pane, stage } = await openGraph(swarm(), localCleanups, { width: startWidth })
     if (checkOther) {
-      assert.equal(absent(pane, '[data-colony-cell="other"]'), true, 'precondition: starts without Other cell')
+      assert.equal(absent(pane, '[data-colony-cell="job:Worker"]'), true, 'precondition: starts without a Worker cell')
     }
 
     await click(button(pane, 'Zoom in'))
@@ -745,7 +752,7 @@ async function runColonyZoomScenario({
       result.selectedAttr = req(pane, `[data-colony-cell="${selectThread}"]`).getAttribute('data-selected')
     }
     if (checkOther) {
-      result.otherCellPresent = !absent(pane, '[data-colony-cell="other"]')
+      result.workerCellPresent = !absent(pane, '[data-colony-cell="job:Worker"]')
     }
     return result
   } finally {
@@ -755,11 +762,11 @@ async function runColonyZoomScenario({
 }
 
 test("C'. Live Plan/geometry changes while Mentions is open keep Colony zoom parity with main", async (t) => {
-  await t.test('expand 4 -> 8 threads in Mentions then widen 356 -> 576 keeps zoom and 8 worker handles', async () => {
+  await t.test('expand 4 -> 8 jobs in Mentions then widen 356 -> 576 keeps zoom and 8 worker handles', async () => {
     const scenario = {
       swarm: () => fourThreadSwarm(),
       startWidth: 356,
-      update: (env) => env.backend.setPlan('sw1', planWithThreads(8)),
+      update: (env) => regroup(env, planWithThreads(8)),
       widths: [576],
     }
     const control = await runColonyZoomScenario({ ...scenario, viaMentions: false })
@@ -771,38 +778,37 @@ test("C'. Live Plan/geometry changes while Mentions is open keep Colony zoom par
     assert.deepEqual(viaMentions, control, 'returning from Mentions matches stay-in-Colony control')
   })
 
-  await t.test('shrink 8 -> 4 threads in Mentions then resize 356 -> 576 -> 356 fits cleanly and keeps thread-0 selected', async () => {
+  await t.test('shrink 8 -> 4 jobs in Mentions then resize 356 -> 576 -> 356 keeps the zoom factor and the first job cell selected', async () => {
     const scenario = {
-      swarm: () => ({ members: fourThreadSwarm().members, plan: planWithThreads(8) }),
+      swarm: () => byThread({ members: fourThreadSwarm().members, plan: planWithThreads(8) }),
       startWidth: 356,
-      selectThread: 'thread-0',
-      update: (env) => env.backend.setPlan('sw1', fourThreadSwarm().plan),
+      selectThread: 'job:Checkout pipeline validation',
+      update: (env) => regroup(env, fourThreadSwarm().plan),
       widths: [576, 356],
     }
     const control = await runColonyZoomScenario({ ...scenario, viaMentions: false })
     const viaMentions = await runColonyZoomScenario({ ...scenario, viaMentions: true })
 
-    const expected = { radius: 66.1, zoomed: 'false', handles: 0, cardOpen: true, selectedAttr: 'true' }
-    assert.deepEqual(control, expected, 'stay-in-Colony control fits cleanly at 356 px with thread-0 selected')
-    assert.deepEqual(viaMentions, expected, 'returning from Mentions fits cleanly at 356 px with thread-0 selected')
+    const expected = { radius: 105.76, zoomed: 'true', handles: 8, cardOpen: true, selectedAttr: 'true' }
+    assert.deepEqual(control, expected, 'stay-in-Colony control keeps 1.6x zoom at 356 px with the first job cell selected')
+    assert.deepEqual(viaMentions, expected, 'returning from Mentions keeps 1.6x zoom at 356 px with the first job cell selected')
     assert.deepEqual(viaMentions, control, 'returning from Mentions matches stay-in-Colony control')
   })
 
-  await t.test('unassigned worker adding Other cell in Mentions (6 threads) then widen 356 -> 576 keeps zoom', async () => {
+  await t.test('a Member with no task adding a Worker cell in Mentions (6 jobs) then widen 356 -> 576 keeps zoom', async () => {
     const scenario = {
-      swarm: () => ({ members: fourThreadSwarm().members, plan: planWithThreads(6) }),
+      swarm: () => byThread({ members: fourThreadSwarm().members, plan: planWithThreads(6) }),
       startWidth: 356,
       checkOther: true,
-      update: (env) =>
-        env.backend.setMembers('sw1', [...fourThreadSwarm().members, member('echo-1', { status: 'working' })]),
+      update: (env) => regroup(env, planWithThreads(6), [...fourThreadSwarm().members, member('echo-1', { status: 'working' })]),
       widths: [576],
     }
     const control = await runColonyZoomScenario({ ...scenario, viaMentions: false })
     const viaMentions = await runColonyZoomScenario({ ...scenario, viaMentions: true })
 
-    const expected = { radius: 108, zoomed: 'true', handles: 9, otherCellPresent: true }
-    assert.deepEqual(control, expected, 'stay-in-Colony control keeps zoom with Other cell at 576 px')
-    assert.deepEqual(viaMentions, expected, 'returning from Mentions keeps zoom with Other cell at 576 px')
+    const expected = { radius: 134.22, zoomed: 'true', handles: 9, workerCellPresent: true }
+    assert.deepEqual(control, expected, 'stay-in-Colony control keeps zoom with a Worker cell at 576 px')
+    assert.deepEqual(viaMentions, expected, 'returning from Mentions keeps zoom with a Worker cell at 576 px')
     assert.deepEqual(viaMentions, control, 'returning from Mentions matches stay-in-Colony control')
   })
 })

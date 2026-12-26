@@ -22,6 +22,7 @@ import {
   setup,
   textOf,
   type,
+  readMarkKey,
 } from './harness.mjs'
 
 const { READ_MARK_DELAY_MS, translate } = await import(pathToFileURL(PLUGIN_PATH).href)
@@ -46,12 +47,9 @@ function req(root, selector, label = selector) {
 const shownSeqs = (pane) =>
   [...pane.querySelectorAll('[data-board-feed] article[data-seq]')].map((el) => Number(el.getAttribute('data-seq')))
 const firstNew = (pane) =>
-  pane.querySelector('[data-unread-divider]')?.nextElementSibling?.getAttribute('data-seq') ?? null
-const markOf = (env, id = 'sw1') => env.ctx.storage.get(`readMark.${id}`, null)
-const maxTop = (pane) => {
-  const feed = req(pane, '[data-board-feed]')
-  return Math.max(0, feed.scrollHeight - feed.clientHeight)
-}
+  pane.querySelector('[data-unread-divider]')?.previousElementSibling?.getAttribute('data-seq') ?? null
+const markOf = (env, id = 'sw1') => env.ctx.storage.get(readMarkKey(id), null)
+const maxTop = () => 0
 
 const err503 = () =>
   Object.assign(new Error('503'), { status: 503, body: { detail: { code: 'db_unavailable' } } })
@@ -240,9 +238,9 @@ async function assertAllThreeTabsFresh(pane, label) {
   )
 }
 
-// == 1. Control (8638bf4 parity): Board return opens at bottom ====================================
+// == 1. Board return opens at the reading position ===============================================
 
-test('1. Control (8638bf4 parity): scrolled-up unfiltered Board returns at bottom with unread divider before #11 and advances mark to 12', async () => {
+test('1. A scrolled unfiltered Board returns at the reading position with unread divider before #11 and leaves the mark at 10', async () => {
   const members = [
     member('coordinator', { role: 'coordinator' }),
     member('impl-1', { last_post_seq: 10 }),
@@ -257,7 +255,7 @@ test('1. Control (8638bf4 parity): scrolled-up unfiltered Board returns at botto
   assert.equal(markOf(env), 10, 'initial dwell advances mark to 10')
 
   await scrollFeed(pane, 200)
-  assert.equal(req(pane, '[data-board-feed]').scrollTop, 200, 'scrolled up before leaving')
+  assert.equal(req(pane, '[data-board-feed]').scrollTop, 200, 'scrolled before leaving')
 
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 11' })
   await env.tick()
@@ -276,13 +274,13 @@ test('1. Control (8638bf4 parity): scrolled-up unfiltered Board returns at botto
       firstNew: firstNew(pane),
     },
     {
-      scrollTop: maxTop(pane),
-      latestAbsent: true,
+      scrollTop: 500, // two arrivals and the divider went in above
+      latestAbsent: false,
       resumeBarAbsent: true,
       resumeAbsent: true,
       firstNew: '11',
     },
-    'returning to Board opens at bottom with no Latest/Resume and unread divider before #11',
+    'returning to Board opens where the reader left it, with Latest and unread divider before #11',
   )
 
   await env.advance(2 * READ_MARK_DELAY_MS)
@@ -296,14 +294,14 @@ test('1. Control (8638bf4 parity): scrolled-up unfiltered Board returns at botto
       mark: markOf(env),
     },
     {
-      scrollTop: maxTop(pane),
-      latestAbsent: true,
+      scrollTop: 500, // two arrivals and the divider went in above
+      latestAbsent: false,
       resumeBarAbsent: true,
       resumeAbsent: true,
       firstNew: '11',
-      mark: 12,
+      mark: 10,
     },
-    'after dwell, Board stays at bottom with unread divider before #11 and visit mark advances to 12',
+    'after dwell, nothing moved: the reading position, the divider and the visit mark',
   )
 })
 
@@ -451,7 +449,7 @@ test('3a. Visit mark stays unchanged across return and dwell while a scope is ac
 
   assert.deepEqual(
     { mark: markOf(env), seqs: shownSeqs(pane), scopeBarAbsent: absent(pane, '[data-board-scope-bar]') },
-    { mark: 4, seqs: [1, 3], scopeBarAbsent: false },
+    { mark: 4, seqs: [3, 1], scopeBarAbsent: false },
     'scoped return + dwell leaves read mark at 4',
   )
 })
@@ -483,9 +481,9 @@ test('3c. Control: a live unfiltered reader returns at the bottom and advances t
   assert.equal(markOf(env), 12, 'live unfiltered return advances mark to 12 after dwell')
 })
 
-// == 4. Held jump still ends on leaving (control) =================================================
+// == 4. A held jump ends on leaving, its place and its hold stay =================================
 
-test('4. Control: held jump still ends on leaving Board and returns at bottom with mark advancing', async () => {
+test('4. A held jump ends on leaving Board and returns at its target with Resume and the mark held', async () => {
   const members = [
     member('coordinator', { role: 'coordinator' }),
     member('impl-1', { last_post_seq: 12 }),
@@ -496,7 +494,7 @@ test('4. Control: held jump still ends on leaving Board and returns at bottom wi
     [{ id: 'sw1', title: 'Release checklist', members, posts }],
     { layout: { clientHeight: 300, postHeight: 100 } },
   )
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
 
   await click(req(pane, '[data-tab="board"]'))
   await click(req(pane, '[data-seq="12"] [data-seq-ref="2"]'))
@@ -515,8 +513,8 @@ test('4. Control: held jump still ends on leaving Board and returns at bottom wi
       noticeAbsent: absent(pane, '[data-board-jump-notice]'),
       mark: markOf(env),
     },
-    { atBottom: true, latestAbsent: true, resumeAbsent: true, noticeAbsent: true, mark: 12 },
-    'leaving Board clears held jump so return opens at bottom with no hold/notice and mark 12',
+    { atBottom: false, latestAbsent: false, resumeAbsent: false, noticeAbsent: true, mark: 1 },
+    'leaving Board ends the jump, and return opens at the target with Resume, no notice and mark 1',
   )
 })
 
@@ -540,7 +538,7 @@ for (const language of ['en', 'pt-BR']) {
     await click(req(pane, '[data-board-filter-toggle]'))
     await setScopeFrom(pane, 'impl-1')
     await type(req(pane, '[data-board-search]'), 'alpha')
-    assert.deepEqual(shownSeqs(pane), [1, 3])
+    assert.deepEqual(shownSeqs(pane), [3, 1])
 
     await click(button(pane, translate(language, 'tab.members')))
     await click(button(memberRow(pane, 'verifier'), translate(language, 'members.posts')))
@@ -556,7 +554,7 @@ for (const language of ['en', 'pt-BR']) {
         boardSelected: 'true',
         search: '',
         scopeLabel: translate(language, 'board.scope.from', { name: 'verifier' }),
-        seqs: [2, 4],
+        seqs: [4, 2],
       },
       `${language}: Members Posts hands scope for verifier and clears kept query`,
     )
@@ -583,7 +581,7 @@ test('5b. Replaced handed scope becomes the kept scope on a subsequent tab round
 
   await click(button(pane, 'Members'))
   await click(button(memberRow(pane, 'verifier'), 'Posts'))
-  assert.deepEqual(shownSeqs(pane), [2, 4])
+  assert.deepEqual(shownSeqs(pane), [4, 2])
 
   await click(button(pane, 'Overview'))
   await click(button(pane, 'Board'))
@@ -594,7 +592,7 @@ test('5b. Replaced handed scope becomes the kept scope on a subsequent tab round
       scopeLabel: absent(pane, '[data-board-scope-label]') ? null : textOf(req(pane, '[data-board-scope-label]')),
       seqs: shownSeqs(pane),
     },
-    { search: '', scopeLabel: 'From @verifier', seqs: [2, 4] },
+    { search: '', scopeLabel: 'From @verifier', seqs: [4, 2] },
     'handed scope replaces kept place and persists across the next return',
   )
 })
@@ -631,8 +629,8 @@ test('5c. Control / guard: #seq jump from Overview wins over a kept away Board p
       activeSeq: document.activeElement?.getAttribute?.('data-seq') ?? null,
       scrollTop: req(pane, '[data-board-feed]').scrollTop,
     },
-    { boardSelected: 'true', mounted: true, focused: 'true', activeTag: 'ARTICLE', activeSeq: '2', scrollTop: 100 },
-    '#seq jump from Overview lands on #2 instead of restoring away scrollTop 500',
+    { boardSelected: 'true', mounted: true, focused: 'true', activeTag: 'ARTICLE', activeSeq: '2', scrollTop: 900 },
+    '#seq jump from Overview lands on #2 near the older edge instead of restoring away scrollTop 500',
   )
 })
 
@@ -665,13 +663,13 @@ for (const [label, makeFailure] of [
       env.backend.addPost('sw1', { author: 'coordinator', text: 'fifth unread' })
       env.backend.addPost('sw1', { author: 'coordinator', text: 'sixth unread' })
       await env.tick()
-      assert.deepEqual(shownSeqs(pane), [1, 3])
+      assert.deepEqual(shownSeqs(pane), [3, 1])
       assert.equal(markOf(env), 4)
 
       const restore = failSwarmRead(env, 'sw1', makeFailure())
       await env.tick()
-      assert.equal(absent(pane, '[role="alert"]'), false, `${label}: retry alert shown while list answers`)
-      assert.equal(absent(pane, '[data-board-feed]'), true, `${label}: Board unmounted behind retry alert`)
+      assert.equal(absent(pane, '[data-stale-notice]'), false, `${label}: stale notice shown while list answers`)
+      assert.equal(absent(pane, '[data-board-feed]'), false, `${label}: Board stays under the notice`)
 
       restore()
       await env.tick()
@@ -679,15 +677,15 @@ for (const [label, makeFailure] of [
 
       assert.deepEqual(
         {
-          alertAbsent: absent(pane, '[role="alert"]'),
+          noticeAbsent: absent(pane, '[data-stale-notice]'),
           scopeLabel: absent(pane, '[data-board-scope-label]') ? null : textOf(req(pane, '[data-board-scope-label]')),
           seqs: shownSeqs(pane),
           mark: markOf(env),
         },
         {
-          alertAbsent: true,
+          noticeAbsent: true,
           scopeLabel: translate(language, 'board.scope.from', { name: 'impl-1' }),
-          seqs: [1, 3],
+          seqs: [3, 1],
           mark: 4,
         },
         `${label} (${language}): recovery preserves scope label, mounted posts, and mark`,
@@ -1090,7 +1088,7 @@ test('12c. Control / guard: if focus sits on a connected element elsewhere (pale
   })
   assert.equal(document.activeElement?.getAttribute?.('id'), 'host-external-focus')
 
-  // Palette path calls board.select(null) while host focus stays on a connected element outside the pane.
+  // With no session in focus the palette path goes back to the list, while host focus stays on a connected element outside the pane.
   await act(async () => {
     env.contribution('palette').data.run()
   })

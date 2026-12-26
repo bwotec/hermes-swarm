@@ -35,6 +35,8 @@ test('fullDetail and deltaDetail keep the newest sequence and append only fresh 
     stall: undefined,
     stallEpisode: null,
     leadEnded: null,
+    leadActivity: null,
+    liveActions: null,
     members: [],
     runs: [],
     messages: [{ seq: 4 }, { seq: 5 }],

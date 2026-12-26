@@ -191,33 +191,51 @@ class TestSkillSentences(unittest.TestCase):
 
     def test_coordinator_writer_bullet_names_the_three_choices_and_the_same_file_fallback(self) -> None:
         sections = parse_sections(COORDINATOR_SKILL_PATH.read_text(encoding="utf-8"))
-        bullets = parse_bullets(sections["Keep Waves apart"])
-        self.assertSentences(
-            bullets[1],
-            "For writers, declare disjoint write sets, dispatch one writer per Wave, or use a worktree per"
-            " writer.",
-            'For disjoint writers, enlist each with `workspace_policy: "paths"` and `owned_paths` as its'
-            " write set, its generated outputs included (build output, caches, lock files, snapshots): the"
-            " plugin refuses overlapping write sets, and the git owner is the Member whose write set holds"
-            " `.git/`, or you.",
-            "When two Members must edit the same file, serialize writes in a shared checkout (one writer per"
-            " Wave); or create a separate git worktree for each extra writer, pass its worktree path in its"
-            ' task and enlist it with `workspace_policy: "worktree"` (the plugin records the policy, it does'
-            " not create the worktree); or have the operator enable `delegation.worktree_isolation`.",
+        self.assertIn(
+            'For disjoint writers use `workspace_policy: "paths"` with literal '
+            "checkout-relative `owned_paths`. No globs or absolute paths. The plugin refuses "
+            "overlaps. Whoever owns `.git/` owns git; otherwise you do.",
+            parse_bullets(sections["Before you start"]),
+        )
+        self.assertIn(
+            "In a shared checkout, use one writer per Wave for shared files. For each extra "
+            'writer create a git worktree, declare `workspace_policy: "worktree"` and give its '
+            "path and base commit in the task.",
+            parse_bullets(sections["Before you start"]),
+        )
+        self.assertIn(
+            "Or ask the operator to enable `delegation.worktree_isolation`. Check each working "
+            "directory: only git checkouts on the local terminal backend qualify. Elsewhere or "
+            "on creation failure Hermes silently shares the checkout.",
+            parse_bullets(sections["Before you start"]),
+        )
+        self.assertIn(
+            "Include allowed fixture changes and generated outputs (builds, caches, lock "
+            "files, snapshots). Name a separate scratch directory per Member within permitted "
+            "locations. Remove only what you created. Keep deliveries until accepted.",
+            parse_bullets(sections["Write the contract"]),
         )
 
     def test_coordinator_dispatch_bullet_names_the_git_owner_rules(self) -> None:
         sections = parse_sections(COORDINATOR_SKILL_PATH.read_text(encoding="utf-8"))
-        bullets = parse_bullets(sections["Keep Waves apart"])
-        self.assertSentences(
-            bullets[2],
-            "Before dispatching writers, record in each task and on the Board each Member's owned and"
-            " forbidden paths, the base, the git owner, and the real worktree when you created one.",
-            "While any `paths` writer's Run is open, only the git owner runs git in that checkout; it stages"
-            " named paths only and commits after the tests passed, as a separate command.",
-            "Ownership boundaries coordinate Members; they add no constraint to the product.",
-            "Integrate only a stable delivery: a `[done]` post naming the commit or worktree that holds it,"
-            " or the checkout and changed files of a writer that is not the git owner.",
+        self.assertIn(
+            "Before dispatch record owned and forbidden paths, verified base SHA, git owner and "
+            "real worktree path for each writer in its task and on the Board. Ownership never "
+            "sets scope.",
+            parse_bullets(sections["Write the contract"]),
+        )
+        self.assertIn(
+            "While any `paths` writer Run is open there, only the git owner runs git. The git "
+            "owner stages named paths only. Run tests separately and commit only after they "
+            "pass. Serialize competing integration writes.",
+            parse_bullets(sections["Before you start"]),
+        )
+        self.assertIn(
+            "Integrate only a stable `[done]` naming the commit or worktree, or the checkout "
+            "and changed files for a writer without git ownership. Pin the accepted base and "
+            "final revision before review. Recheck affected interfaces and consumers after "
+            "rebasing. Launch newly ready work.",
+            parse_bullets(sections["Check deliveries"]),
         )
 
     def test_worker_step_2_keeps_inside_its_write_set_and_runs_no_git_unless_owner(self) -> None:
@@ -242,7 +260,7 @@ class TestSkillSentences(unittest.TestCase):
     def test_worker_step_5_still_has_a_writer_without_a_write_set_name_its_delivery_commit(self) -> None:
         sections = parse_sections(WORKER_SKILL_PATH.read_text(encoding="utf-8"))
         step = parse_steps(sections["Work loop"])[5]
-        self.assertIn("naming the delivery commit or worktree for code", step)
+        self.assertIn("For code, name the delivery commit or worktree.", step)
         self.assertNotIn("A Member that is not the git owner makes no commit", step)
 
 

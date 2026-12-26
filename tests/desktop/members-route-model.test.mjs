@@ -1,6 +1,6 @@
 // Per-Member route (sent, recorded dispatch, settled no-route, unknown, planned)
 // paired with the Run's recorded model (reported result > child's first API request > nothing; planned,
-// dispatch-only, and pre-request rows show route only), provider + reasoning_effort tooltip, long model id
+// dispatch-only rows show route only, a pre-request row says that its model is unknown), provider + reasoning_effort tooltip, long model id
 // ellipsis truncation & searchability, Lead row unchanged, and en/pt-BR catalog parity.
 // Never pass a DOM node as actual or expected in any assertion.
 import assert from 'node:assert/strict'
@@ -18,6 +18,10 @@ const routeText = (pane, name) => textOf(memberRow(pane, name)?.querySelector('[
 const modelEl = (pane, name) => memberRow(pane, name)?.querySelector('[data-member-model]') ?? null
 const modelText = (pane, name) => textOf(modelEl(pane, name))
 const modelTip = (pane, name) => modelEl(pane, name)?.closest('[data-tip]')?.getAttribute('data-tip') ?? null
+/** What stands in place of the model while a Run has none. */
+const UNKNOWN = { en: 'Model: unknown', 'pt-BR': 'Modelo: desconhecido' }
+/** How the hover starts when the host reported the model of a Run. */
+const SAID = { en: 'Hermes reported', 'pt-BR': 'O Hermes informou' }
 const stampText = (pane, name) => textOf(memberRow(pane, name)?.querySelector('[data-member-stamp]'))
 const visibleRows = (pane) =>
   [...pane.querySelectorAll('[data-member-row]')].map((el) => el.getAttribute('data-member-row'))
@@ -124,20 +128,20 @@ for (const [language, routePrefix, provLabel, effortLabel, ruleRe] of [
       assert.equal(modelText(pane, 'ran-full'), 'gpt-6.3-astra')
       assert.equal(
         modelTip(pane, 'ran-full'),
-        `gpt-6.3-astra · ${provLabel} openrouter · ${effortLabel} high`,
+        `${SAID[language]} gpt-6.3-astra · ${provLabel} openrouter · ${effortLabel} high`,
       )
 
       // Model-only reported Run omits provider/effort cleanly.
       assert.equal(modelText(pane, 'ran-model-only'), 'gpt-6.3-astra')
-      assert.equal(modelTip(pane, 'ran-model-only'), 'gpt-6.3-astra')
+      assert.equal(modelTip(pane, 'ran-model-only'), `${SAID[language]} gpt-6.3-astra`)
 
       // Partial metadata tooltips omit missing pieces cleanly.
-      assert.equal(modelTip(pane, 'ran-prov-only'), `m-prov · ${provLabel} openai`)
-      assert.equal(modelTip(pane, 'ran-effort-only'), `m-eff · ${effortLabel} medium`)
+      assert.equal(modelTip(pane, 'ran-prov-only'), `${SAID[language]} m-prov · ${provLabel} openai`)
+      assert.equal(modelTip(pane, 'ran-effort-only'), `${SAID[language]} m-eff · ${effortLabel} medium`)
 
       // Resumed subagent keeps earlier Run's route, but shows route only until the latest Run records a model.
       assert.equal(routeText(pane, 'resumed-reported'), `${routePrefix} research`)
-      assert.equal(stampText(pane, 'resumed-reported'), `${routePrefix} research · 2 Runs`)
+      assert.equal(stampText(pane, 'resumed-reported'), `${routePrefix} research · ${UNKNOWN[language]} · 2 Runs`)
       assert.equal(absent(memberRow(pane, 'resumed-reported'), '[data-member-model]'), true)
       assert.equal(modelTip(pane, 'resumed-reported'), null)
 
@@ -270,10 +274,10 @@ for (const [language, routePrefix, plannedPrefix, notRecorded, noRouteDefault, p
     try {
       // Sent Run after child's first API request shows route + actual model + tooltip.
       assert.equal(stampText(pane, 'sent-first-req'), `${routePrefix} fast · cheap-m · low · 1 Run`)
-      assert.equal(modelTip(pane, 'sent-first-req'), `cheap-m · ${provLabel} openrouter · ${effortLabel} low`)
+      assert.equal(modelTip(pane, 'sent-first-req'), `${SAID[language]} cheap-m · ${provLabel} openrouter · ${effortLabel} low`)
 
       // Sent Run before child's first API request shows route only, ignoring any stale configured_model.
-      assert.equal(stampText(pane, 'sent-before-req'), `${routePrefix} fast · 1 Run`)
+      assert.equal(stampText(pane, 'sent-before-req'), `${routePrefix} fast · ${UNKNOWN[language]} · 1 Run`)
       assert.equal(absent(memberRow(pane, 'sent-before-req'), '[data-member-model]'), true)
 
       // Dispatch-only (0 Runs) shows Route: fast · 0 Runs without a guessed model.
@@ -447,7 +451,7 @@ test('long model ids truncate with ellipsis cleanly, keep full tooltip, and stay
 
     // Full untruncated model id stays in text and tooltip.
     assert.equal(modelText(pane, 'long-worker'), longReported)
-    assert.equal(modelTip(pane, 'long-worker'), `${longReported} · Provider: anthropic · Effort: high`)
+    assert.equal(modelTip(pane, 'long-worker'), `Hermes reported ${longReported} · Provider: anthropic · Effort: high`)
 
     const search = pane.querySelector('[data-members-search] input')
     assert.equal(search !== null, true, 'Search Members input exists')
@@ -592,15 +596,15 @@ for (const [language, provLabel, effortLabel] of [
     const health = modelsHealth('routes', { default_route: 'fast', model_routes: true })
     const { env, pane } = await openRouteMembers({ language, health, swarm: { members, runs } })
     try {
-      const highTip = `cheap-m · ${provLabel} openrouter · ${effortLabel} high`
+      const highTip = `${SAID[language]} cheap-m · ${provLabel} openrouter · ${effortLabel} high`
       assert.equal(modelTip(pane, 'sent-fast'), highTip)
       assert.equal(absent(memberRow(pane, 'disp-fast'), '[data-member-model]'), true)
       assert.equal(modelTip(pane, 'sent-default'), highTip)
       assert.equal(absent(memberRow(pane, 'plan-fast'), '[data-member-model]'), true)
-      assert.equal(modelTip(pane, 'sent-deep'), `deep-m · ${provLabel} anthropic · ${effortLabel} low`)
-      assert.equal(modelTip(pane, 'sent-off'), `off-m · ${provLabel} openrouter · ${effortLabel} none`)
+      assert.equal(modelTip(pane, 'sent-deep'), `${SAID[language]} deep-m · ${provLabel} anthropic · ${effortLabel} low`)
+      assert.equal(modelTip(pane, 'sent-off'), `${SAID[language]} off-m · ${provLabel} openrouter · ${effortLabel} none`)
       assert.equal(modelText(pane, 'reported-model-only'), 'reported-only-m')
-      assert.equal(modelTip(pane, 'reported-model-only'), 'reported-only-m')
+      assert.equal(modelTip(pane, 'reported-model-only'), `${SAID[language]} reported-only-m`)
     } finally {
       await cleanup()
       env.unload()
@@ -730,13 +734,13 @@ test('multiple Runs show the most recent Run model (continue update, new subagen
   const { env, pane } = await openRouteMembers({ language: 'en', health, swarm: { members, runs } })
   try {
     assert.equal(modelText(pane, 'same-sa-updated'), 'model-new')
-    assert.equal(modelTip(pane, 'same-sa-updated'), 'model-new · Provider: p2 · Effort: high')
+    assert.equal(modelTip(pane, 'same-sa-updated'), 'Hermes reported model-new · Provider: p2 · Effort: high')
 
     assert.equal(modelText(pane, 'diff-sa-reported'), 'model-new')
-    assert.equal(modelTip(pane, 'diff-sa-reported'), 'model-new · Provider: p2 · Effort: high')
+    assert.equal(modelTip(pane, 'diff-sa-reported'), 'Hermes reported model-new · Provider: p2 · Effort: high')
 
     assert.equal(modelText(pane, 'diff-sa-first-req'), 'model-new-req')
-    assert.equal(modelTip(pane, 'diff-sa-first-req'), 'model-new-req · Provider: anthropic · Effort: high')
+    assert.equal(modelTip(pane, 'diff-sa-first-req'), 'Hermes reported model-new-req · Provider: anthropic · Effort: high')
 
     assert.equal(routeText(pane, 'diff-sa-pre-req'), 'Route: deep')
     assert.equal(absent(memberRow(pane, 'diff-sa-pre-req'), '[data-member-model]'), true)
@@ -808,13 +812,13 @@ test('model ids preserve -high and -xhigh suffixes verbatim across reported and 
   const { env, pane } = await openRouteMembers({ language: 'en', health, swarm: { members, runs } })
   try {
     assert.equal(modelText(pane, 'rep-xhigh'), 'gemini-4-neon-xhigh')
-    assert.equal(modelTip(pane, 'rep-xhigh'), 'gemini-4-neon-xhigh · Provider: google · Effort: xhigh')
+    assert.equal(modelTip(pane, 'rep-xhigh'), 'Hermes reported gemini-4-neon-xhigh · Provider: google · Effort: xhigh')
 
     assert.equal(modelText(pane, 'req-high'), 'claude-opus-4-6-high')
-    assert.equal(modelTip(pane, 'req-high'), 'claude-opus-4-6-high · Provider: anthropic · Effort: high')
+    assert.equal(modelTip(pane, 'req-high'), 'Hermes reported claude-opus-4-6-high · Provider: anthropic · Effort: high')
 
     assert.equal(modelText(pane, 'req-xhigh'), 'openai/gpt-6-preview-xhigh')
-    assert.equal(modelTip(pane, 'req-xhigh'), 'openai/gpt-6-preview-xhigh · Provider: openai · Effort: xhigh')
+    assert.equal(modelTip(pane, 'req-xhigh'), 'Hermes reported openai/gpt-6-preview-xhigh · Provider: openai · Effort: xhigh')
 
     assert.equal(routeText(pane, 'plan-neon'), 'Planned route: neon')
     assert.equal(absent(memberRow(pane, 'plan-neon'), '[data-member-model]'), true)
@@ -916,7 +920,7 @@ for (const [language, routePrefix, provLabel, effortLabel] of [
         assert.equal(modelText(pane, 'deep-worker'), 'deep-m-xhigh')
         assert.equal(
           modelTip(pane, 'deep-worker'),
-          `deep-m-xhigh · ${provLabel} custom · ${effortLabel} high`,
+          `${SAID[language]} deep-m-xhigh · ${provLabel} custom · ${effortLabel} high`,
         )
         const search = pane.querySelector('[data-members-search] input')
         assert.equal(search !== null, true, 'D1 search input exists')
@@ -936,7 +940,7 @@ for (const [language, routePrefix, provLabel, effortLabel] of [
       })
       try {
         assert.equal(routeText(pane, 'deep-worker'), `${routePrefix} deep`)
-        assert.equal(stampText(pane, 'deep-worker'), `${routePrefix} deep · 2 Runs`)
+        assert.equal(stampText(pane, 'deep-worker'), `${routePrefix} deep · ${UNKNOWN[language]} · 2 Runs`)
         assert.equal(absent(memberRow(pane, 'deep-worker'), '[data-member-model]'), true)
         assert.equal(modelTip(pane, 'deep-worker'), null)
         const allText = `${textOf(memberRow(pane, 'deep-worker'))} ${rowTips(pane, 'deep-worker').join(' ')}`
@@ -965,7 +969,7 @@ for (const [language, routePrefix, provLabel, effortLabel] of [
         assert.equal(stampText(pane, 'deep-worker'), `${routePrefix} deep · deep-m-xhigh · low · 2 Runs`)
         assert.equal(modelText(pane, 'deep-worker'), 'deep-m-xhigh')
         const tip = modelTip(pane, 'deep-worker')
-        assert.equal(tip, `deep-m-xhigh · ${provLabel} custom · ${effortLabel} low`)
+        assert.equal(tip, `${SAID[language]} deep-m-xhigh · ${provLabel} custom · ${effortLabel} low`)
         assert.equal(tip?.includes(`${effortLabel} high`) ?? false, false)
         const search = pane.querySelector('[data-members-search] input')
         assert.equal(search !== null, true, 'D2 post-request search input exists')
@@ -1053,11 +1057,11 @@ test('bracketed model ids render verbatim in Members rows, tooltips, and search'
   try {
     assert.equal(stampText(pane, 'code-worker'), 'Route: code · claude-opus-5-5[1m] · high · 1 Run')
     assert.equal(modelText(pane, 'code-worker'), 'claude-opus-5-5[1m]')
-    assert.equal(modelTip(pane, 'code-worker'), 'claude-opus-5-5[1m] · Effort: high')
+    assert.equal(modelTip(pane, 'code-worker'), 'Hermes reported claude-opus-5-5[1m] · Effort: high')
 
     assert.equal(stampText(pane, 'req-worker'), 'Route: code · claude-opus-5-5[1m] · high · 1 Run')
     assert.equal(modelText(pane, 'req-worker'), 'claude-opus-5-5[1m]')
-    assert.equal(modelTip(pane, 'req-worker'), 'claude-opus-5-5[1m] · Provider: anthropic · Effort: high')
+    assert.equal(modelTip(pane, 'req-worker'), 'Hermes reported claude-opus-5-5[1m] · Provider: anthropic · Effort: high')
 
     const search = pane.querySelector('[data-members-search] input')
     assert.equal(search !== null, true, 'Search Members input exists')

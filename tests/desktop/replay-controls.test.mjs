@@ -18,9 +18,10 @@ const placeholders = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((m) 
 
 const REPLAY_KEYS = [
   'replay.controls', 'replay.start', 'replay.back', 'replay.play', 'replay.pause',
-  'replay.forward', 'replay.position', 'replay.positionEmpty', 'replay.slider', 'replay.live',
+  'replay.forward', 'replay.position', 'replay.step', 'replay.positionEmpty', 'replay.slider', 'replay.live',
   'replay.speed', 'replay.speedOption', 'replay.pacing', 'replay.pace.even', 'replay.pace.real',
-  'replay.offLoading', 'replay.offPartial', 'replay.offEmpty', 'replay.openPost', 'replay.planNote',
+  'replay.waiting', 'replay.offPartial', 'replay.offEmpty', 'replay.openPost', 'replay.planNote',
+  'replay.reached', 'replay.reachedAll', 'replay.reachedNone', 'replay.said',
 ]
 
 function assertOff(pane, reason) {
@@ -102,15 +103,16 @@ test('readiness states disable replay with exact reason strings while keeping op
   envLoad.backend.handle = (p, o) => (p.includes('/messages') ? new Promise((r) => held.push(() => r(origLoad(p, o)))) : origLoad(p, o))
   const paneLoad = await openPane(envLoad)
   await click(button(paneLoad, /Ship/)); await envLoad.tick(); await click(button(paneLoad, 'Graph'))
-  assertOff(paneLoad, 'Replay is off until the full Board history has loaded.')
+  await click(req(paneLoad, '[data-replay-control="start"]'))
+  assertOff(paneLoad, 'Loading the full Board history. Replay starts right after.')
   for (const go of held.splice(0)) go()
   await settle()
   assert.deepEqual([absent(paneLoad, '[data-replay-off]'), req(paneLoad, '[data-replay-slider]').hasAttribute('disabled')], [true, false])
   await cleanup(); envLoad.unload()
 
   for (const [mode, expected] of [
-    ['cap', 'Replay is off: only part of the Board history is loaded.'],
-    ['error', 'Replay is off: only part of the Board history is loaded.'],
+    ['cap', 'Replay is off: only part of the Board history is loaded. Load more'],
+    ['error', 'Replay is off: only part of the Board history is loaded. Retry'],
     ['empty', 'No posts to replay yet.'],
   ]) {
     const env = await setup({ swarms: [{ id: 'sw1', title: 'Ship', members, posts: mode === 'empty' ? [] : five }] })
@@ -135,12 +137,13 @@ test('readiness states disable replay with exact reason strings while keeping op
     }
     const pane = await openPane(env)
     await click(button(pane, /Ship/)); await env.tick(); await click(button(pane, 'Graph'))
+    if (mode !== 'empty') await click(req(pane, '[data-replay-control="start"]'))
     assertOff(pane, expected)
     await cleanup(); env.unload()
   }
 })
 
-test('all 20 replay.* i18n keys exist in en and pt-BR with identical placeholders', () => {
+test('all 25 replay.* i18n keys exist in en and pt-BR with identical placeholders', () => {
   const want = [...REPLAY_KEYS].sort()
   assert.deepEqual(Object.keys(MESSAGES.en).filter((k) => k.startsWith('replay.')).sort(), want)
   assert.deepEqual(Object.keys(MESSAGES['pt-BR']).filter((k) => k.startsWith('replay.')).sort(), want)

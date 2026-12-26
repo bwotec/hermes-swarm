@@ -2,25 +2,12 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { act, button, cleanup, click, member, openPane, settle, setup, textOf } from './harness.mjs'
+import { assertJoins, byThread } from './colony-port.mjs'
 
 const cleanups = []
 afterEach(async () => { await cleanup(); for (const fn of cleanups.splice(0).reverse()) fn() })
 
 const req = (root, sel) => { const el = root.querySelector(sel); if (!el) throw new Error(`missing element: ${sel}`); return el }
-const approx = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: expected ${b} ± ${eps}, got ${a}`)
-const parsePair = (raw) => {
-  const parts = (raw ?? '').split(',').map(Number)
-  assert.equal(parts.length === 2 && parts.every(Number.isFinite), true, `invalid pair: "${raw}"`)
-  return parts
-}
-
-function pathEndpoints(el) {
-  const pathEl = el.tagName.toLowerCase() === 'path' ? el : req(el, 'path')
-  const nums = (pathEl.getAttribute('d') ?? '').match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
-  assert.equal(nums.length >= 4, true, `path too short: ${pathEl.getAttribute('d')}`)
-  return { start: [nums[0], nums[1]], end: [nums.at(-2), nums.at(-1)] }
-}
-
 function mockGraphWidth(initialWidth) {
   let width = initialWidth
   const [origRO, origWinRO] = [globalThis.ResizeObserver, window.ResizeObserver]
@@ -62,40 +49,24 @@ function crowdedSwarm(posts = []) {
     { title: 'Core', tasks: core.map((m) => ({ title: m.name, owner: m.name })) },
     ...others.map((m, i) => ({ title: `T${i + 1}`, tasks: [{ title: `Task ${i + 1}`, owner: m.name }] })),
   ]
-  return { id: 'sw1', title: 'Crowded', members: [member('coordinator', { role: 'coordinator' }), ...core, ...others], plan: { goal: 'Crowd', threads }, posts }
+  return byThread({ id: 'sw1', title: 'Crowded', members: [member('coordinator', { role: 'coordinator' }), ...core, ...others], plan: { goal: 'Crowd', threads }, posts })
 }
 
-test('waiting links and beams to and from hidden Members aim at the +N anchor and stop at clearance', async () => {
+test('waiting links and beams to and from hidden Members start and end beside +N', async () => {
   const stage = mockGraphWidth(360)
-  const env = await setup({ swarms: [crowdedSwarm([{ author: 'coordinator', text: '@c-8 check overflow' }])] }); cleanups.push(() => env.unload())
+  const env = await setup({ swarms: [crowdedSwarm()] }); cleanups.push(() => env.unload())
   const pane = await openPane(env)
   await click(button(pane, /Crowded/)); await env.tick(); await click(button(pane, 'Graph'))
-  await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+  await click(req(pane, '[data-colony-cell-btn="job:Core"]'))
+  env.backend.addPost('sw1', { author: 'coordinator', text: '@c-9 check overflow' }); await env.tick()
 
   for (const width of [360, 380]) {
     await stage.resize(width)
-    const ov = req(req(pane, '[data-colony-label="thread-0"]'), '[data-colony-overflow]')
-    assert.equal(textOf(ov), '+8', `${width}px mid 10-Member cell shows +8`)
-    const [ox, oy] = [Number(ov.getAttribute('data-anchor-x')), Number(ov.getAttribute('data-anchor-y'))]
-    assert.equal(Number.isFinite(ox) && Number.isFinite(oy), true, `${width}px +N anchor coords`)
-
-    const toOv = req(pane, '[data-waiting-link="w-1->c-8"]')
-    const toTarget = parsePair(toOv.getAttribute('data-link-to'))
-    approx(toTarget[0], ox, 1, `${width}px waiting link to hidden x`); approx(toTarget[1], oy, 1, `${width}px waiting link to hidden y`)
-    const toPathEnd = pathEndpoints(toOv).end
-    const toDist = Math.hypot(ox - toPathEnd[0], oy - toPathEnd[1])
-    assert.equal(toDist >= 12.5 && toDist <= 22.5, true, `${width}px waiting link stops at clearance (13px + optional 9px cut): ${toDist}`)
-
-    const fromOv = req(pane, '[data-waiting-link="c-9->w-2"]')
-    const fromTarget = parsePair(fromOv.getAttribute('data-link-from'))
-    approx(fromTarget[0], ox, 1, `${width}px waiting link from hidden x`); approx(fromTarget[1], oy, 1, `${width}px waiting link from hidden y`)
-    const fromPathStart = pathEndpoints(fromOv).start
-    approx(Math.hypot(fromPathStart[0] - ox, fromPathStart[1] - oy), 13, 0.5, `${width}px waiting link starts 13px from +N`)
-
-    const beam = req(pane, '[data-beam="coordinator->c-8"]')
-    const beamTarget = parsePair(beam.getAttribute('data-link-to'))
-    approx(beamTarget[0], ox, 1, `${width}px beam to hidden aims at +N x`); approx(beamTarget[1], oy, 1, `${width}px beam to hidden aims at +N y`)
-    const beamPathEnd = pathEndpoints(beam).end
-    approx(Math.hypot(ox - beamPathEnd[0], oy - beamPathEnd[1]), 13, 0.5, `${width}px beam stops 13px before +N`)
+    assert.equal(textOf(req(pane, '[data-colony-label="job:Core"] [data-colony-overflow]')), '+8', `${width}px 10-Member cell`)
+    const badge = req(pane, '[data-colony-overflow-tip="job:Core"]')
+    const ant = (name) => req(pane, `[data-colony-ant="${name}"]`)
+    assertJoins(req(pane, '[data-waiting-link="w-1->c-8"]'), ant('w-1'), badge, `${width}px waiting link to a hidden Member`)
+    assertJoins(req(pane, '[data-waiting-link="c-9->w-2"]'), badge, ant('w-2'), `${width}px waiting link from a hidden Member`)
+    assertJoins(req(pane, '[data-beam="coordinator->c-9"]'), ant('coordinator'), badge, `${width}px beam to a hidden Member`)
   }
 })

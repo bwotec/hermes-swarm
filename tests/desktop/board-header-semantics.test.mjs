@@ -2,12 +2,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { PLUGIN_PATH, absent, click, textOf } from './harness.mjs'
+import { absent, click, textOf } from './harness.mjs'
 import { cleanupHeader, el, openBoard, postOf } from './board-header.mjs'
 
 afterEach(cleanupHeader)
-
-const { formatClock, formatTime } = await import(new URL(`file://${PLUGIN_PATH}`).href)
 
 test('article aria-label names Board posts in en and pt-BR, including system posts and empty or missing authors', async () => {
   const { pane } = await openBoard(
@@ -26,11 +24,11 @@ test('article aria-label names Board posts in en and pt-BR, including system pos
   )
 
   for (const [seq, expected] of [
-    [1, 'Post #1 by @coordinator'],
-    [2, 'Post #2 by @impl-1'],
-    [3, 'Post #3'],
-    [4, 'Post #4'],
-    [5, 'Post #5 by @system'],
+    [1, 'Post #1 by @coordinator, no one addressed, Jan 15, 2027, 5:00:01 AM'],
+    [2, 'Post #2 by @impl-1, no one addressed, Jan 15, 2027, 5:00:02 AM'],
+    [3, 'Post #3, no one addressed, Jan 15, 2027, 5:00:03 AM'],
+    [4, 'Post #4, no one addressed, Jan 15, 2027, 5:00:04 AM'],
+    [5, 'Post #5 by @system, no one addressed, Jan 15, 2027, 5:00:05 AM'],
   ]) {
     const article = postOf(pane, seq)
     assert.equal(article.tagName, 'ARTICLE')
@@ -55,10 +53,10 @@ test('article aria-label names Board posts in en and pt-BR, including system pos
   )
 
   for (const [seq, expected] of [
-    [1, 'Post #1 de @coordinator'],
-    [2, 'Post #2'],
-    [3, 'Post #3'],
-    [4, 'Post #4 de @system'],
+    [1, 'Post #1 de @coordinator, sem destinatário, 15 de jan. de 2027, 05:00:01'],
+    [2, 'Post #2, sem destinatário, 15 de jan. de 2027, 05:00:02'],
+    [3, 'Post #3, sem destinatário, 15 de jan. de 2027, 05:00:03'],
+    [4, 'Post #4 de @system, sem destinatário, 15 de jan. de 2027, 05:00:04'],
   ]) {
     const article = postOf(ptPane, seq)
     assert.equal(article.tagName, 'ARTICLE')
@@ -82,7 +80,7 @@ test('post author carries its printed text as title, and no title when the autho
   )
 
   for (const [seq, expected] of [
-    [1, '@impl-1'],
+    [1, 'Worker @impl-1'],
     [2, '@workroom-watchdog-member'],
   ]) {
     const author = el(postOf(pane, seq), '[data-post-author]')
@@ -95,7 +93,13 @@ test('post author carries its printed text as title, and no title when the autho
   }
 })
 
-test('post stamp renders <time> with ISO dateTime and clock text, and bare #seq for invalid or out-of-range dates', async () => {
+// 1_800_000_001 is 2027-01-15 05:00:01 in the harness zone; the harness clock stands on the same day.
+const STAMPS = {
+  en: { clock: '5:00 AM', title: '#1 · Jan 15, 2027, 5:00:01 AM' },
+  'pt-BR': { clock: '05:00', title: '#1 · 15 de jan. de 2027, 05:00:01' },
+}
+
+for (const language of ['en', 'pt-BR']) test(`post stamp renders <time> with ISO dateTime and clock text, and bare #seq for invalid or out-of-range dates (${language})`, async () => {
   const validTs = 1_800_000_001
   const { pane } = await openBoard(
     [
@@ -104,6 +108,7 @@ test('post stamp renders <time> with ISO dateTime and clock text, and bare #seq 
       { author: 'impl-1', text: 'null time' },
     ],
     {
+      language,
       mutatePosts: (posts) => {
         posts[0].created_at = validTs
         posts[1].created_at = 1e13
@@ -113,8 +118,7 @@ test('post stamp renders <time> with ISO dateTime and clock text, and bare #seq 
   )
 
   const stamp1 = el(postOf(pane, 1), '[data-post-stamp]')
-  const expectedClock = formatClock(validTs, 'en')
-  const expectedTitle = formatTime(validTs, 'en')
+  const { clock: expectedClock, title: expectedTitle } = STAMPS[language]
   const clockSpan = el(stamp1, '[data-post-clock]')
   const timeEl = el(clockSpan, 'time')
   assert.equal(clockSpan.textContent, ` · ${expectedClock}`)

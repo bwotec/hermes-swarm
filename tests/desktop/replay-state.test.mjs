@@ -48,10 +48,10 @@ test('constants and replayDelay across even/real pacings, speeds, clamps, and nu
   const a = post(1, 0, 'a', 'x')
   assert.deepEqual(REPLAY_SPEEDS.map((speed) => replayDelay(a, post(2, 10, 'a', 'y'), { pacing: 'even', speed })), [2800, 1400, 700, 350, 175])
   for (const [gap, expected] of [
-    [0, [300, 150, 75, 37.5, 18.75]],
-    [6, [300, 150, 75, 37.5, 18.75]],
-    [60, [2000, 1000, 500, 250, 125]],
-    [600, [4000, 2000, 1000, 500, 250]],
+    [0, [150, 150, 150, 150, 150]],
+    [6, [200, 150, 150, 150, 150]],
+    [60, [2000, 1000, 500, 250, 150]],
+    [600, [2000, 2000, 2000, 2000, 1250]],
   ]) {
     assert.deepEqual(REPLAY_SPEEDS.map((speed) => replayDelay(a, post(2, gap, 'a', 'y'), { pacing: 'real', speed })), expected, `real ${gap}s`)
   }
@@ -134,5 +134,10 @@ test('replayCheckpoints matches uncheckpointed replayStateAt at every k across 2
   const cp = replayCheckpoints(frozen)
   for (let k = 0; k <= 250; k += 1) {
     assert.equal(JSON.stringify(replayStateAt(frozen, k, cp)), JSON.stringify(replayStateAt(frozen, k, null)), `k=${k}`)
+  }
+  // The checkpoints of the first posts go on with those that arrive later.
+  for (const first of [1, 99, 100, 101, 230]) {
+    const grown = replayCheckpoints(frozen, REPLAY_CHECKPOINT_EVERY, replayCheckpoints({ ...frozen, posts: posts.slice(0, first) }))
+    assert.deepEqual(grown, cp, `after ${first} posts`)
   }
 })

@@ -282,7 +282,7 @@ test('a tail tick that fires while the previous poll is still waiting asks nothi
   await gateway.release()
   assert.deepEqual(
     [...pane.querySelectorAll('[data-transcript-row]')].map((el) => textOf(el.lastElementChild)),
-    [SECRET, 'new row'],
+    ['new row', SECRET],
   )
 })
 

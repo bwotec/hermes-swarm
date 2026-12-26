@@ -34,7 +34,7 @@ async function renderSnapshot(language) {
     await click(pane.querySelector('[data-tab="board"]'))
     const postText = pane.querySelector('[data-seq="1"] [data-post-body]')?.textContent ?? ''
     await click(pane.querySelector('[data-tab="members"]'))
-    const memberHandle = memberRow(pane, MEMBER_NAME)?.querySelector('[data-member-head] > span')?.textContent ?? ''
+    const memberHandle = memberRow(pane, MEMBER_NAME)?.querySelector('[data-member-head] > [data-member-handle]')?.textContent ?? ''
     return { membersTab, graphTab, threadTitle, postText, memberHandle }
   } finally {
     await cleanup()

@@ -42,7 +42,12 @@ class _Helpers:
         self._exec(f"UPDATE members SET {clause} WHERE swarm_id = ? AND name = ?", (sub_id, sid, member))
 
     def _checkin(self, sid: str, member: str, tid: str, cs: str, *, kill: bool = False) -> None:
-        payload = subagent_start_payload(parent_session_id=LEAD, child_subagent_id=tid, child_session_id=cs)
+        payload = subagent_start_payload(
+            parent_session_id=LEAD,
+            child_subagent_id=tid,
+            child_session_id="",
+            child_goal=f"[swarm:{sid} member:{member}]",
+        )
         self.ctx.fire("subagent_start", **payload)
         a = {"action": "checkin", "swarm_id": sid, "member": member}
         res = self.ctx.call_as_child("swarm_read", a, session_id=cs, conversation_id=self.conv, task_id=tid)
@@ -225,12 +230,14 @@ class TestAdminMessages(_Helpers, SwarmTestCase):
         self._stop_child("child-stop")
         self._set_member(self.sid, "no-run-1", "sa-roster")
         want = {"coordinator": False, "rev-1": False, "stopped-1": False, "no-run-1": False, "impl-1": True}
-        roster = {str(m["name"]): m for m in self.admin({"action": "status"})["roster"]}
+        roster = {str(m["name"]): m for m in self.admin({"action": "status", "detail": "full"})["roster"]}
         for name, is_open in want.items():
             self.assertIs(roster[name].get("run_open"), is_open, name)
         self._kill("impl-1")
         for is_open in (True, False):
-            row = {str(m["name"]): m for m in self.admin({"action": "status"})["roster"]}["impl-1"]
+            row = {str(m["name"]): m for m in self.admin({"action": "status", "detail": "full"})["roster"]}[
+                "impl-1"
+            ]
             self.assertEqual(row["run_state"], "killed")
             self.assertIs(row.get("run_open"), is_open)
             self._stop_child("child-impl")

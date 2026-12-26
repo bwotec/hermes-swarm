@@ -5,6 +5,7 @@ import { afterEach, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
 import { PLUGIN_PATH, React, absent, button, cleanup, click, member, memberRow, mount, openMembers, openPane, setup } from './harness.mjs'
+import { byThread } from './colony-port.mjs'
 
 afterEach(cleanup)
 
@@ -17,7 +18,6 @@ const EXPECTED_SIZES = {
   chip: { scale: 0.5, width: 14, height: 14, cssW: 12, cssH: 10, mini: true },
   colony: { scale: 0.5, width: 22, height: 18, cssW: 22, cssH: 18, mini: false, bare: true },
   colonyLarge: { scale: 1, width: 44, height: 36, cssW: 44, cssH: 36, mini: false, bare: true },
-  colonyQueen: { scale: 1.5, width: 66, height: 54, cssW: 66, cssH: 54, mini: false, bare: true },
 }
 
 const isWhole = (value, eps = 1e-6) => Number.isFinite(value) && Math.abs(value - Math.round(value)) < eps
@@ -92,7 +92,8 @@ async function openMidColony() {
       { title: 'Docs', tasks: [{ title: 'Notes', owner: 'impl-4' }] },
     ],
   }
-  const env = await setup({ swarms: [{ id: 'sw4', title: 'Ship', members, plan }] })
+  // Four job cells (one per thread title as route) keep the ants at their smallest size.
+  const env = await setup({ swarms: [{ id: 'sw4', title: 'Ship', ...byThread({ members, plan }) }] })
   const pane = await openPane(env)
   await click(button(pane, /Ship/))
   await env.tick()
@@ -100,7 +101,7 @@ async function openMidColony() {
   return { env, pane }
 }
 
-test('all 7 ANT_SIZES places keep CSS dimensions and cover an integer number of device pixels per cell at DPR 1 and 2', async () => {
+test('all 6 ANT_SIZES places keep CSS dimensions and cover an integer number of device pixels per cell at DPR 1 and 2', async () => {
   assert.deepEqual(Object.keys(ANT_SIZES), Object.keys(EXPECTED_SIZES))
   for (const [size, spec] of Object.entries(EXPECTED_SIZES)) {
     assert.equal(ANT_SIZES[size].scale, spec.scale, `${size}: scale`)
@@ -228,7 +229,7 @@ test('shared 250ms ticker and reduced motion work on full (44x36) live ants in M
 })
 
 test('shared 250ms ticker and reduced motion work on fallback (22x18 at DPR 1) and full (44x36 at DPR 2) live ants in Colony', async () => {
-  // Colony mid-band ants (size: 'colony', scale: 0.5): fallback 22x18 at DPR 1 and full 44x36 at DPR 2.
+  // Colony ants of the smallest size (scale: 0.5): fallback 22x18 at DPR 1 and full 44x36 at DPR 2.
   for (const { dpr, viewBox } of [
     { dpr: 1, viewBox: '0 0 22 18' },
     { dpr: 2, viewBox: '0 0 44 36' },
@@ -237,7 +238,7 @@ test('shared 250ms ticker and reduced motion work on fallback (22x18 at DPR 1) a
       const { env, pane } = await openMidColony()
       try {
         const map = pane.querySelector('[data-colony-map]')
-        assert.equal(map?.getAttribute('data-colony-band'), 'mid', `Colony DPR${dpr}: mid band renders size=colony`)
+        assert.equal(Number(map?.getAttribute('data-colony-radius')) < 71, true, `Colony DPR${dpr}: a cell of the smallest ants`)
         const walkAnt = pane.querySelector('[data-colony-ant="impl-1"] [data-ant]')
         const restAnt = pane.querySelector('[data-colony-ant="impl-2"] [data-ant]')
         assert.equal(walkAnt !== null && restAnt !== null, true, `Colony DPR${dpr}: ants rendered`)

@@ -58,8 +58,8 @@ E1_REPLACEMENTS: tuple[_Replacement, ...] = (
         skill="coordinator",
         minus="threads by outcome, not by Member.",
         plus=(
-            "threads by outcome, not by Member or stage. One verified list is one thread with a task per"
-            " owner. Use short job or window names in the configured Member language."
+            "threads by outcome, not by Member or stage. Keep one verified list in one thread, one task "
+            "per slice. Keep job or window labels short: `plan` gives the word counts."
         ),
     ),
     _Replacement(
@@ -86,14 +86,15 @@ E2_REPLACEMENTS: tuple[_Replacement, ...] = (
             " verifiers in a new call once the producers' results arrive."
         ),
         plus=(
-            "For dependent review, dispatch verifiers in a new call after delivery. For uncertain research"
-            " coverage with a separate source and `continue` available, start a `verifier` in the"
-            " collectors\u2019 call: build an independent list from that source now, checkpoint to"
-            " `@coordinator`, then end the turn with comparison pending. End your Lead turn only for a"
-            " background dispatch; process results returned in the call immediately. After the Wave, read"
-            " all deliveries and status. Once all inputs are ready and the verifier is `stopped`,"
-            " `continue` it with the exact delivery post numbers and the merged candidate (or its row keys"
-            " in order) for the verdict."
+            "- For dependent review, dispatch verifiers you lead in a new call after delivery. An"
+            " independent first pass alongside producers needs `continue` and a brief that "
+            "mentions no producer.\n- In its task give the verifier only the contract post numbers"
+            " to read: its brief and all shared parts. For code it prepares one check per "
+            "criterion from the contract alone, without reading producer output.\n- For uncertain "
+            "research coverage with a separate source and `continue` available, start a "
+            "`verifier` in the collectors\u2019 call. It builds an independent list from that source.\n"
+            "- End either first pass with only a `[checkpoint]` to `@coordinator` saying "
+            "“comparison pending”. End the turn without a verdict."
         ),
     ),
     _Replacement(
@@ -104,9 +105,9 @@ E2_REPLACEMENTS: tuple[_Replacement, ...] = (
             " and `swarm_admin` warns."
         ),
         plus=(
-            "two `worker` Members writing in one checkout risk git locks and build-cache collisions."
-            " Roster warnings infer dependencies and writes from roles. Independent read-only searches may"
-            " run together despite these warnings; confirm no shared writes first."
+            "- With `delegation.worktree_isolation: false` (default), writers can collide on git "
+            "locks and build caches. Warnings infer writes and dependencies from roles. Run "
+            "read-only searches together only after ruling out shared writes."
         ),
     ),
     _Replacement(
@@ -155,20 +156,21 @@ E3_REPLACEMENTS: tuple[_Replacement, ...] = (
         skill="coordinator",
         minus="report verified, failed, and not exercised separately.",
         plus=(
-            "report verified, failed, and not exercised separately. For \u201clatest N\u201d the Lead owns"
-            " the merge: reconcile cited rows and checks, deduplicate by event, sort by actual date, check"
-            " gaps and cutoff, extend the older window if short, take N and recompute totals. Cite"
-            " accessible sources; disclose unresolved rows or shortfalls instead of claiming verification."
+            "report verified, failed, and not exercised separately.\n- For “latest N” the Lead "
+            "owns the merge: reconcile cited rows and checks, deduplicate by event, sort by "
+            "actual date, check gaps and cutoff, extend the older window if short, take N and "
+            "recompute totals. Cite accessible sources; disclose unresolved rows or shortfalls "
+            "instead of claiming verification."
         ),
-        unextended_context="report verified, failed, and not exercised separately.\n",
+        unextended_context="report verified, failed, and not exercised separately.\n\n",
     ),
     _Replacement(
         key="W:27",
         skill="worker",
         minus="naming the delivery commit or worktree",
         plus=(
-            "naming the delivery commit or worktree for code, or providing the exact rows and source URLs"
-            " in a compact post, cited posts or approved artifact for research"
+            "For code, name the delivery commit or worktree. For research, give exact rows and "
+            "source URLs in a compact post, cited posts or an approved artifact."
         ),
         unextended_context="naming the delivery commit or worktree and citing",
     ),
@@ -190,7 +192,8 @@ E3_REPLACEMENTS: tuple[_Replacement, ...] = (
 ALL_REPLACEMENTS: tuple[_Replacement, ...] = (*E1_REPLACEMENTS, *E2_REPLACEMENTS, *E3_REPLACEMENTS)
 
 MIXED_WAVE_WARNING = (
-    "This wave mixes producer (worker) and verifier Members while "
+    "If you dispatch {names} in one delegate_task call, "
+    "you mix producer (worker) and verifier Members while "
     "delegation.independent_completions is false: delegate_task holds every completion until "
     "the whole batch joins, so a verifier in this wave can only do the independent first pass "
     "(checks prepared from the contract, then comparison pending). If continue is unavailable, "
@@ -199,11 +202,12 @@ MIXED_WAVE_WARNING = (
     "background dispatches, one result per group."
 )
 SHARED_CHECKOUT_WARNING = (
-    "2 writer Members (earlier, recent) would write to the same checkout "
+    "If you dispatch these Members in one delegate_task call, "
+    "2 writer Members (earlier, recent) will write to the same checkout "
     "while delegation.worktree_isolation is false, which risks git lock and build-cache "
     'collisions. Choose one: declare disjoint write sets (workspace_policy "paths" with '
-    "owned_paths for every writer), dispatch one writer per wave, or use a worktree per writer "
-    '(workspace_policy "worktree", or enable delegation.worktree_isolation).'
+    "owned_paths for every writer), dispatch one writer per wave, create a git worktree per writer "
+    'and declare it (workspace_policy "worktree"), or enable delegation.worktree_isolation.'
 )
 
 
@@ -297,6 +301,8 @@ class TestSkillResearchSplitReplacements(unittest.TestCase):
 
     def test_e3_auditable_join_replacements(self) -> None:
         self._assert_replacements(E3_REPLACEMENTS)
+        code_only = "For code, name the delivery commit or worktree."
+        self.assertEqual(read_skill("worker").count(code_only), 1, "W:27 (worker): extra code half")
 
 
 class TestSkillResearchSplitNoDoneInFirstPass(unittest.TestCase):
@@ -379,14 +385,43 @@ class TestSkillResearchSplitNoDoneInFirstPass(unittest.TestCase):
             self.assertIn(projection.CHECKPOINT_MARKER, bullet)
             self.assertIn("\u201ccomparison pending\u201d", bullet)
 
+    def test_coordinator_batches_results_and_checks_deliveries_before_resume(self) -> None:
+        keep_waves_apart = section_body(read_skill("coordinator"), "## Keep Waves apart")
+        self.assertIn(
+            "- By default (`delegation.independent_completions: false`) results arrive "
+            "together after every task finishes. When offered, share a `group` for a joint "
+            "decision. Give a task its own `group` only to act on its result immediately.",
+            keep_waves_apart.splitlines(),
+        )
+        self.assertIn(
+            "- Act on inline results now. After a background dispatch end your turn: results "
+            "arrive in a new message. Before yielding, answer direct operator messages with "
+            "progress and what returns next. Notifications need no reply.",
+            keep_waves_apart.splitlines(),
+        )
+        self.assertIn(
+            "- After each Wave read deliveries and status. Compare each declared gap with its "
+            "criterion now. Check required behavior, not a suggested method. Verify numbers "
+            "against the run.",
+            section_body(read_skill("coordinator"), "## Check deliveries").splitlines(),
+        )
+        self.assertIn(
+            "- Require all inputs and stable integration. Any required checkout must match "
+            "with no open `paths` writer Runs there. Resume the `stopped` verifier with exact "
+            "delivery numbers and the merged candidate or ordered row keys. Without "
+            "`continue`, dispatch it now for the first time.",
+            section_body(read_skill("coordinator"), "## Check deliveries").splitlines(),
+        )
+
     def test_coordinator_first_pass_bullet_mentions_checkpoint_without_done_token(self) -> None:
         keep_waves_apart = section_body(read_skill("coordinator"), "## Keep Waves apart")
         bullet = _unique_bullet(
             keep_waves_apart,
-            "independent_completions: false",
-            "delegation.independent_completions: false",
+            "first pass checkpoint",
+            "End either first pass",
         )
         lowered = bullet.lower()
+        self.assertNotIn(projection.DONE_MARKER, keep_waves_apart.lower())
         self.assertIn("checkpoint", lowered)
         self.assertIn("comparison pending", lowered)
         self.assertNotIn(projection.DONE_MARKER, lowered)
@@ -457,9 +492,10 @@ class TestResearchSplitWaveWarnings(unittest.TestCase):
             _member("earlier", "worker", workspace_policy="inherit"),
             _member("verifier", "verifier", workspace_policy="inherit"),
         )
+        mixed = MIXED_WAVE_WARNING.format(names="earlier, recent, verifier")
         cases: tuple[tuple[bool, bool, list[str]], ...] = (
-            (False, False, [MIXED_WAVE_WARNING, SHARED_CHECKOUT_WARNING]),
-            (False, True, [MIXED_WAVE_WARNING]),
+            (False, False, [mixed, SHARED_CHECKOUT_WARNING]),
+            (False, True, [mixed]),
             (True, False, [SHARED_CHECKOUT_WARNING]),
             (True, True, []),
         )

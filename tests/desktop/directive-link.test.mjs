@@ -46,6 +46,11 @@ test('the directive renders one native button, Open the Swarm UI, with no box, t
   const link = container.firstElementChild
   assert.equal(link.tagName, 'BUTTON')
   assert.equal(link.getAttribute('type'), 'button')
+  const style = getComputedStyle(link)
+  assert.equal(style.textDecoration, 'underline')
+  assert.equal(style.borderStyle, 'none')
+  assert.equal(style.backgroundColor, 'rgba(0, 0, 0, 0)')
+  assert.equal(style.backgroundImage, 'none')
   assert.equal(container.querySelectorAll('button').length, 1)
   assert.equal(textOf(link), '🐜 Open the Swarm UI')
   assert.equal(textOf(container), '🐜 Open the Swarm UI')

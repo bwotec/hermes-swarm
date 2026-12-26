@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
+import { req as requireEl } from './colony-port.mjs'
 import { absent, button, cleanup, click, hasButton, member, openPane, settle, setup, textOf } from './harness.mjs'
 
 afterEach(cleanup)
 
 const members = [member('coordinator', { role: 'coordinator' }), member('impl-1'), member('rev-1', { role: 'verifier' })]
 const messagesCalls = (env) => env.paths().filter((p) => p.includes('/messages'))
-const requireEl = (root, sel) => { const el = root.querySelector(sel); if (!el) throw new Error(`missing element: ${sel}`); return el }
 const makePosts = (total, overrides = {}) =>
   Array.from({ length: total }, (_, i) => overrides[i + 1] ?? { author: 'impl-1', text: `step ${i + 1}`, mentions: [], mention_all: false })
 
@@ -140,7 +140,7 @@ test('B3: backfilling a middle history gap refolds Mentions instead of dropping 
   const orig = env.backend.handle
   let failDetail = true
   env.backend.handle = (p, opts) => {
-    if (failDetail && p.startsWith('/swarms/sw1?')) { failDetail = false; throw new Error('transient') }
+    if (failDetail && p.startsWith('/swarms/sw1?')) { failDetail = false; throw Object.assign(new Error('403'), { status: 403 }) } // a full read follows, which leaves the gap
     return orig(p, opts)
   }
   await env.tick()

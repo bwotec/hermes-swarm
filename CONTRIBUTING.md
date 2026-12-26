@@ -16,9 +16,9 @@ Read these project references first:
 1. **Test-driven changes:** write a failing test first, confirm it fails for the expected reason, then implement the smallest clean fix.
 2. **Keep core boundaries intact:**
    - Never replace `delegation.backend` or register a `DelegationProvider`.
-   - Keep `register(ctx)` strictly inert (no I/O, threads, network, or subprocesses).
+   - Keep `register(ctx)` inert: no I/O, threads, network or subprocesses of your own. Hermes itself checks each bundled `SKILL.md` when you call `ctx.register_skill`.
    - Keep `swarm_board/core/` pure Python stdlib with zero Hermes imports.
-   - Keep `desktop/plugin.js` read-only and strictly within `@hermes/plugin-sdk` and host CSS theme variables (apart from the single marked ant sprite palette block).
+   - Keep `desktop/plugin.js` read-only except for the Decisions tab, and strictly within `@hermes/plugin-sdk` and host CSS theme variables (apart from the single marked ant sprite palette block).
    - Never hard-code user home paths or touch live Hermes profiles (`~/.hermes`).
 
 ## Running Tests

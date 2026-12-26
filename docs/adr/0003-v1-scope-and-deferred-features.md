@@ -25,5 +25,12 @@ Cut v1 to the minimum complete, high-trust slice. The Desktop pane still has to 
 - Multi-channel visibility (`@#channel`, temporal `channel_memberships`) — revisit once swarms regularly exceed ~8 concurrent members across 2+ areas.
 - Visual graph views (**Hive** hexagonal map, **Mentions** DAG, timeline **Replay**, **GIF** export) — build on real recorded swarm data once v1 mechanics are proven.
 - Opt-in LLM **Narrator** (`ctx.llm.complete_structured`, declaring `llm.*` capability) and semantic LLM **Monitor**.
+  - **Update (ADR 0015):** a worker can now ask for advice, and that is a model call. Monitor and Overview still use no model.
 - Direct human posting and write actions from the Desktop pane (v1 stays 100% read-only with zero `POST` routes + copy-to-composer).
+  - ADR 0010 later added one write route, which only answers open Decisions.
 - Optional WebSocket invalidation fast-path alongside polling.
+  - Built later, without a socket of our own: after a write the plugin sends one event without content through the public plugin event of Hermes, and a pane on screen polls at once. Polling stays complete without it. See `docs/operations.md`, "The event after a write".
+
+## Refused
+
+- **An `Error` state for a Member whose tool call failed** (2026-12-23). A failed command is often a normal attempt: a test that must fail first, a search with no match, a probe. The state would raise an alarm for work that goes well, and it would need a new stored fact from tool results. A Member shows as **Stuck** only for a long silence: its Run is open, with no post and no tool activity for the time that `GLOSSARY.md` gives. That is projected from facts already stored (`state_reason: "silent_run"`).

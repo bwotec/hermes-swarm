@@ -1,8 +1,9 @@
 """``hermes swarm-board``: the operator CLI over the active profile's Swarm Board.
 
 ``list``, ``show``, ``history`` and ``doctor`` print what the read-only HTTP API returns (the same
-handlers and DTOs, rendered as text unless ``--json``). ``prune`` and ``close`` default to a
-preview that changes no Swarm data. No CLI command creates a missing database or moves a Cursor.
+handlers and DTOs, rendered as text unless ``--json``). ``unfinished`` only reads the store. ``prune``
+and ``close`` default to a preview that changes no Swarm data. No CLI command creates a missing
+database or moves a Cursor.
 The handler receives only the parsed argparse namespace; the plugin context comes from
 ``register(ctx)`` and storage is resolved on each invocation, never at registration.
 """
@@ -37,15 +38,17 @@ from ..core import (
     SwarmBoard,
     SwarmBoardError,
 )
-from .config import PLUGIN_ID, read_settings
+from .config import PLUGIN_ID, auto_resume_on, read_settings, resolve_language
+from .lead_wake import wakes_lead
 from .middleware import dispatch_enforcement_missing
-from .tools import _clock, _open_board, _storage
+from .tools import _clock, _open_board, _profile, _storage, division_report
+from .unfinished_notice import UNCONFIRMED_STEP, UNCONFIRMED_STEP_PT, leftover_notice, unfinished_lines
 
 CLI_NAME = "swarm-board"
 CLI_HELP = "Inspect, close, and prune Swarms in the active profile's Swarm Board"
 CLI_DESCRIPTION = (
     "Read-only views of the active profile's Swarm Board database (list, show, tail, history, "
-    "doctor), a preview-by-default close for orphaned active Swarms, and a dry-run-by-default "
+    "doctor, unfinished), a preview-by-default close for orphaned active Swarms, and a dry-run-by-default "
     "prune of old closed Swarms."
 )
 STATES = ("active", "closed", "abandoned", "all")
@@ -112,6 +115,9 @@ class _Session:
     sleep: Callable[[float], None]
     max_polls: int | None
     swarm_skill_line: Callable[[], str]
+    wakes_lead: Callable[[], bool]
+    division: Callable[[], dict[str, Any]]
+    profile: str
 
     @property
     def db_path(self) -> Path:
@@ -155,6 +161,9 @@ def _open_session(ctx: Any) -> _Session:
         sleep=sleep,
         max_polls=max_polls if isinstance(max_polls, int) else None,
         swarm_skill_line=lambda: _swarm_skill_line(ctx),
+        wakes_lead=lambda: wakes_lead(ctx),
+        division=lambda: division_report(ctx),
+        profile=_profile(ctx),
     )
 
 
@@ -230,11 +239,19 @@ def _post_line(s: _Session, message: Mapping[str, Any]) -> str:
     return f"#{message['seq']} {s.when(message['created_at'])} @{message['author']}: {text}"
 
 
+def _evidence_text(evidence_seq: int | None) -> str:
+    return "-" if evidence_seq is None else f"#{evidence_seq}"
+
+
+def _needs_you_text(needs_you: object) -> str:
+    return "yes" if needs_you else "no"
+
+
 def _stall_line(stall: Mapping[str, Any]) -> str:
     timing = f"idle {stall['idle_seconds']}s, threshold {stall['threshold_seconds']}s"
     if stall["stalled"]:
-        evidence = "-" if stall["evidence_seq"] is None else f"#{stall['evidence_seq']}"
-        needs_you = "yes" if stall["needs_you"] else "no"
+        evidence = _evidence_text(stall["evidence_seq"])
+        needs_you = _needs_you_text(stall["needs_you"])
         return (
             f"Stall: STALLED ({stall['reason']}): {timing}\n"
             f"  next: {stall['next_actor'] or '-'}  evidence: {evidence}  needs you: {needs_you}"
@@ -259,9 +276,7 @@ def _render_show(s: _Session, body: Mapping[str, Any]) -> str:
         for m in overview["members"]
     ]
     attention = [
-        f"  @{m['name']}  {m['reason']}  "
-        f"{'-' if m['evidence_seq'] is None else '#' + str(m['evidence_seq'])}"
-        f"  next: {m['next_actor'] or '-'}"
+        f"  @{m['name']}  {m['reason']}  {_evidence_text(m['evidence_seq'])}  next: {m['next_actor'] or '-'}"
         for m in overview["members"]
         if m["reason"] is not None
     ]
@@ -453,7 +468,29 @@ def _member_models_line(body: Mapping[str, Any], config: Mapping[str, Any]) -> s
     return f"  member_models: auto ({eff_label})"
 
 
-def _render_doctor(body: Mapping[str, Any], *, swarm_skill_line: str) -> str:
+def _division_lines(found: Mapping[str, Any] | None) -> list[str]:
+    if found is None:
+        return ["  division: unknown"]
+    default = " (default)" if found["is_default"] else ""
+    lines = [f"  division: {found['setting']}{default}, in effect: {found['in_effect']}"]
+    if found["reasons"]:
+        lines += [f"    {text}" for text in (*found["reasons"], f"To allow it: {found['to_allow_it']}")]
+    return [*lines, f"  lane_size: {found['lane_size']}"]
+
+
+def _unconfirmed_step(config: Mapping[str, Any]) -> str:
+    if resolve_language(config["language"], config.get("hermes_language")) == "pt-BR":
+        return f"  Próximo passo: na sessão do Lead, {UNCONFIRMED_STEP_PT}."
+    return f"  Next step: from the Lead session, {UNCONFIRMED_STEP}."
+
+
+def _render_doctor(
+    body: Mapping[str, Any],
+    *,
+    swarm_skill_line: str,
+    wakes_lead: bool = False,
+    division: Mapping[str, Any] | None = None,
+) -> str:
     db, config = body["db"], body["config"]
     unconfirmed = int(body["unconfirmed_runs"])
     lines = [f"Swarm Board doctor (plugin {body['version'] or 'unknown'})", f"Database: {db['path']}"]
@@ -471,10 +508,7 @@ def _render_doctor(body: Mapping[str, Any], *, swarm_skill_line: str) -> str:
         lines.append("  exists: no (created by the first swarm_admin start)")
     lines.append(f"Unconfirmed Runs in active Swarms: {unconfirmed}")
     if unconfirmed > 0:
-        lines.append(
-            '  Next step: resume the Member with delegate_task(action="continue", ...) '
-            "from the Lead session, or retire it with swarm_admin kill."
-        )
+        lines.append(_unconfirmed_step(config))
     lines += [
         "Config (read-only):",
         f"  delegation.independent_completions: {_flag(config['independent_completions'])}",
@@ -487,6 +521,10 @@ def _render_doctor(body: Mapping[str, Any], *, swarm_skill_line: str) -> str:
     lines += [
         f"  delegation.worktree_isolation: {_flag(config['worktree_isolation'])}",
         f"  plugins.entries.swarm-board.allow_gateway_injection: {_flag(config['allow_gateway_injection'])}",
+        "    a [blocked] post wakes an idle Lead, which costs one turn"
+        if wakes_lead
+        else "    a [blocked] post does not wake an idle Lead (docs/operations.md: Waking the Lead)",
+        *_division_lines(division),
         f"  stall_minutes: {config['stall_minutes']}",
         f"  language: {config['language']}",
         f"  display.language: {config.get('hermes_language') or 'not set'}",
@@ -527,7 +565,15 @@ def _doctor(s: _Session, args: argparse.Namespace) -> int:
     if args.json:
         _print_json(body)
     else:
-        _emit(_render_doctor(body, swarm_skill_line=s.swarm_skill_line()))
+        is_known = body["config"]["independent_completions"] is not None  # the Hermes config could be read
+        _emit(
+            _render_doctor(
+                body,
+                swarm_skill_line=s.swarm_skill_line(),
+                wakes_lead=s.wakes_lead(),
+                division=s.division() if is_known else None,
+            )
+        )
     return 0
 
 
@@ -662,6 +708,30 @@ def _one_line(text: str) -> str:
     return text.translate(_LINE_ESCAPES)
 
 
+def _auto_resume(s: _Session) -> bool:
+    try:
+        config = s.api.config_reader()
+    except Exception:
+        config = None
+    return isinstance(config, Mapping) and auto_resume_on(config)
+
+
+def _leftover_lines(s: _Session, swarm_id: str) -> list[str]:
+    return leftover_notice(s.board, swarm_id, profile=s.profile, auto_resume=lambda: _auto_resume(s)).warnings
+
+
+def _unfinished(s: _Session, args: argparse.Namespace) -> int:
+    """Every Member that the warning of kill and close can only count, in a Swarm of any state."""
+    if not s.db_exists():
+        raise _Stop(1, s.no_database())
+    swarm = s.board.get_swarm(args.swarm_id)
+    if swarm is None:
+        raise NotFoundError(f"Swarm {args.swarm_id!r} not found")
+    lines = unfinished_lines(s.board, swarm.id, auto_resume=_auto_resume(s))
+    _emit("\n".join([f"Swarm {swarm.id}: {_one_line(swarm.title)}", *lines]))
+    return 0
+
+
 def _close(s: _Session, args: argparse.Namespace) -> int:
     """Preview (default) or close an active orphaned Swarm as the operator."""
     if not s.db_exists():
@@ -679,6 +749,7 @@ def _close(s: _Session, args: argparse.Namespace) -> int:
             f"Lead session: {_one_line(_short_id(swarm.lead_session_id))}",
             f"Posts: {swarm.head_seq}",
             *_running_member_lines(running),
+            *_leftover_lines(s, swarm.id),
         ]
         if summary is not None:
             lines.append(f"Summary: {_one_line(summary)}")
@@ -696,6 +767,7 @@ def _close(s: _Session, args: argparse.Namespace) -> int:
         f"(post #{closed.head_seq}, actor {OPERATOR_ACTOR})",
         f"Lead session: {_one_line(_short_id(closed.lead_session_id))}",
         *_running_member_lines(running),
+        *_leftover_lines(s, closed.id),
         "No Member was stopped. The Board no longer serves this Swarm to its Members, "
         "and late stop hooks still end their Runs.",
     ]
@@ -714,6 +786,7 @@ _COMMANDS: dict[str, Command] = {
     "doctor": _doctor,
     "prune": _prune,
     "close": _close,
+    "unfinished": _unfinished,
 }
 
 
@@ -836,6 +909,10 @@ def _setup(parser: argparse.ArgumentParser) -> None:
         metavar="TEXT",
         help="Optional note appended to the [done] Board post",
     )
+    p = sub.add_parser(
+        "unfinished", help="List every Member whose declared worktree has no accepted delivery"
+    )
+    p.add_argument("swarm_id", metavar="<id>", type=_swarm_id, help="Swarm id (sw_...)")
 
 
 def _handler(ctx: Any) -> Callable[[argparse.Namespace], int]:

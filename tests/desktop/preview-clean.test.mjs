@@ -18,7 +18,7 @@ function clean(input) {
   return plugin.cleanPreview(input)
 }
 
-async function openColonyCard(swarmSpec, cellId = 'thread-0') {
+async function openColonyCard(swarmSpec, cellId = 'job:Worker') {
   const env = await setup({ swarms: [{ id: 'sw1', title: 'Ship', ...swarmSpec }] })
   const pane = await openPane(env)
   await click(button(pane, /Ship/))
@@ -148,7 +148,7 @@ test('cleanPreview preserves non-ASCII, pt-BR text, astral emoji, and collapses 
 
 test('Colony card preview line shows cleaned text, keeps raw text in hover title, and leaves waiting_on untouched', async () => {
   const rawPreview = '@coordinator [done] **Updated** `src/a/b/c.ts` retry loop (#12)'
-  const { card } = await openColonyCard({
+  const { pane, card } = await openColonyCard({
     plan: {
       goal: 'Ship checkout',
       threads: [
@@ -183,7 +183,11 @@ test('Colony card preview line shows cleaned text, keeps raw text in hover title
   assert.equal(textOf(implPreview), '**Updated** src/a/b/c.ts retry loop (#12)')
   assert.equal(implPreview.getAttribute('title'), rawPreview)
 
-  const verifierPreview = colonyRowPreview(card, 'verifier', 'Audit retry')
+  // The verifier's job is Verifier, so its row sits in the Verifier cell's card.
+  await click(pane.querySelector('[data-colony-cell-btn="job:Verifier"]'))
+  const verifierCard = pane.querySelector('[data-colony-card="job:Verifier"]')
+  assert.equal(verifierCard !== null, true, 'colony card for job:Verifier')
+  const verifierPreview = colonyRowPreview(verifierCard, 'verifier', 'Audit retry')
   assert.equal(textOf(verifierPreview), 'Waiting @impl-1')
 })
 
@@ -556,14 +560,14 @@ test('Colony card cleans live rows but keeps historical Replay frames raw as on 
   assert.equal(summary !== null, true, 'graph summary exists')
   assert.equal(summary.getAttribute('data-replay-position'), '3')
 
-  let replayCard = pane.querySelector('[data-colony-card="thread-0"]')
+  let replayCard = pane.querySelector('[data-colony-card="job:Worker"]')
   if (!replayCard) {
-    const cellBtn = pane.querySelector('[data-colony-cell-btn="thread-0"]')
-    assert.equal(cellBtn !== null, true, 'thread-0 cell button exists in replay')
+    const cellBtn = pane.querySelector('[data-colony-cell-btn="job:Worker"]')
+    assert.equal(cellBtn !== null, true, 'Worker cell button exists in replay')
     await click(cellBtn)
-    replayCard = pane.querySelector('[data-colony-card="thread-0"]')
+    replayCard = pane.querySelector('[data-colony-card="job:Worker"]')
   }
-  assert.equal(replayCard !== null, true, 'historical colony card for thread-0')
+  assert.equal(replayCard !== null, true, 'historical colony card for job:Worker')
 
   // Historical Replay card renders exact raw last_post_preview as on main (no cleaning, no full-post expansion).
   const replayImpl1 = colonyRowPreview(replayCard, 'impl-1', 'Fix retries')
@@ -578,12 +582,12 @@ test('Colony card cleans live rows but keeps historical Replay frames raw as on 
   const liveBtn = pane.querySelector('[data-replay-control="live"]')
   assert.equal(liveBtn !== null, true, 'replay Live button exists')
   await click(liveBtn)
-  let resumedCard = pane.querySelector('[data-colony-card="thread-0"]')
+  let resumedCard = pane.querySelector('[data-colony-card="job:Worker"]')
   if (!resumedCard) {
-    const cellBtn = pane.querySelector('[data-colony-cell-btn="thread-0"]')
-    assert.equal(cellBtn !== null, true, 'thread-0 cell button exists after returning to live')
+    const cellBtn = pane.querySelector('[data-colony-cell-btn="job:Worker"]')
+    assert.equal(cellBtn !== null, true, 'Worker cell button exists after returning to live')
     await click(cellBtn)
-    resumedCard = pane.querySelector('[data-colony-card="thread-0"]')
+    resumedCard = pane.querySelector('[data-colony-card="job:Worker"]')
   }
   assert.equal(resumedCard !== null, true, 'live colony card reopened')
   assert.equal(textOf(colonyRowPreview(resumedCard, 'impl-1', 'Fix retries')), 'src/api/worker.ts Fixed retry() after #1.')

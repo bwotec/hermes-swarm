@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 MODES: tuple[str, ...] = ("auto", "subagents", "main", "routes")
 DEFAULT_MODE = "auto"
@@ -29,15 +31,36 @@ class MemberRoute:
 
 
 @dataclass(frozen=True, slots=True)
+class AllowedRoute:
+    """A route that a Member can get now, with only what may be shown of its configuration."""
+
+    name: str
+    description: str
+    default: bool
+    suggested: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _ConfiguredOption:
+    description: str  # as written: only _public_description may be shown
     model: str
     reasoning_effort: str | None
 
 
 @dataclass(frozen=True, slots=True)
-class _ModelMapConfig:
-    options: Mapping[str, _ConfiguredOption]
+class RouteMap:
+    """One `delegation` section, prepared by `route_map`. A function that takes a `Delegation` takes either.
+
+    A call for many Members prepares it once and drops it, so the next call sees a changed configuration.
+    """
+
+    delegation: Mapping[str, Any]
+    backend: str
+    options: Mapping[str, _ConfiguredOption]  # those in use: none with another backend
     default_route: str | None
+
+
+Delegation = Mapping[str, Any] | RouteMap
 
 
 def normalize_route_name(value: object) -> str | None:
@@ -65,6 +88,21 @@ def _text(entry: Mapping[str, Any], key: str) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
+def _display_value(value: str) -> str:
+    if "://" not in value:
+        return value
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return value
+    if not url.scheme or not url.netloc:
+        return value
+    host = url.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{url.scheme}://{host}"
+
+
 def _configured_backend(delegation: Mapping[str, Any]) -> str:
     raw = delegation.get("backend")
     if isinstance(raw, str):
@@ -88,6 +126,66 @@ def _model_map_settings(delegation: Mapping[str, Any]) -> Mapping[str, Any]:
     return settings if isinstance(settings, Mapping) else {}
 
 
+_HIDDEN = "[hidden]"
+
+
+def _folded(text: str) -> str:
+    """The text in lower case with every character at its place, which ``str.lower`` does not promise."""
+    return "".join(low if len(low := char.lower()) == 1 else char for char in text)
+
+
+def _addresses(base_url: str) -> set[str]:
+    """The forms in which an operator can repeat this address: whole, without its path, only the host."""
+    address = (base_url.partition("://")[2] or base_url).strip("/")
+    login_and_host = re.split(r"[/?#]", address, maxsplit=1)[0]
+    host_and_port = login_and_host.rpartition("@")[2]
+    host = re.sub(r":\d*$", "", host_and_port).rstrip(".")
+    return {
+        base_url,
+        address,
+        address[len(login_and_host) - len(host_and_port) :],
+        login_and_host,
+        host_and_port,
+        host,
+        host.strip("[]"),
+    }
+
+
+def _private_pattern(value: str) -> re.Pattern[str]:
+    """The value beside any character; one or two characters only as a word, or they would hide the prose."""
+    literal = re.escape(value)
+    return re.compile(literal if len(value) > 2 else rf"(?<!\w){literal}(?!\w)")
+
+
+def _private_patterns(settings: Mapping[str, Any]) -> tuple[list[re.Pattern[str]], list[re.Pattern[str]]]:
+    """The keys and the folded addresses of every configured entry, also of one that the dispatch refuses."""
+    keys: set[str] = set()
+    addresses: set[str] = set()
+    raw = settings.get("options")
+    for entry in raw if isinstance(raw, list) else ():
+        if isinstance(entry, Mapping):
+            key = entry.get("api_key")
+            keys.add(str(key) if type(key) is int else _text(entry, "api_key"))
+            addresses |= _addresses(_folded(_text(entry, "base_url")))
+    return [_private_pattern(v) for v in keys if v], [_private_pattern(v) for v in addresses if v]
+
+
+def _public_description(
+    text: str, keys: Iterable[re.Pattern[str]], addresses: Iterable[re.Pattern[str]]
+) -> str:
+    """The description that the operator wrote, without a URL and without a private value of any entry."""
+    spans = [word.span() for word in re.finditer(r"\S+", text) if "://" in word[0]]
+    for view, patterns in ((text, keys), (_folded(text), addresses)):
+        spans += [found.span() for pattern in patterns for found in pattern.finditer(view)]
+    shown: list[str] = []
+    end = 0
+    for start, stop in sorted(spans):
+        if not shown or start > end:
+            shown += [text[end:start], _HIDDEN]
+        end = max(end, stop)
+    return "".join([*shown, text[end:]])
+
+
 def _parse_option(entry: Any) -> tuple[str, _ConfiguredOption] | None:
     if not isinstance(entry, Mapping):
         return None
@@ -103,7 +201,11 @@ def _parse_option(entry: Any) -> tuple[str, _ConfiguredOption] | None:
         return None
     if daybreak is True and provider.lower() != "openai-codex":
         return None
-    return name, _ConfiguredOption(model=model, reasoning_effort=_stripped(entry.get("reasoning_effort")))
+    return name, _ConfiguredOption(
+        description=_text(entry, "description"),
+        model=model,
+        reasoning_effort=_stripped(entry.get("reasoning_effort")),
+    )
 
 
 def _configured_options(settings: Mapping[str, Any]) -> dict[str, _ConfiguredOption]:
@@ -121,13 +223,68 @@ def _configured_options(settings: Mapping[str, Any]) -> dict[str, _ConfiguredOpt
     return options
 
 
-def _load_model_map(delegation: Mapping[str, Any]) -> _ModelMapConfig:
+def route_map(delegation: Delegation) -> RouteMap:
+    if isinstance(delegation, RouteMap):
+        return delegation
+    backend = _configured_backend(delegation)
+    if backend != "model_map":
+        return RouteMap(delegation, backend, {}, None)
     settings = _model_map_settings(delegation)
     options = _configured_options(settings)
     raw_default = settings.get("default")
     candidate = raw_default.strip() if isinstance(raw_default, str) else ""
     default_route = candidate if candidate in options else None
-    return _ModelMapConfig(options=options, default_route=default_route)
+    return RouteMap(delegation, backend, options, default_route)
+
+
+def route_names(delegation: Delegation) -> frozenset[str]:
+    """The names of the routes in use: none with another backend, whatever is still written there."""
+    return frozenset(route_map(delegation).options)
+
+
+def configured_model(delegation: Delegation, option: str | None) -> str | None:
+    """The model of this route, or of the default route for a task without an option.
+
+    None when the configuration does not say it for certain: another backend, no default route, or a name
+    that stands beside two models.
+    """
+    routes = route_map(delegation)
+    if routes.backend != "model_map":
+        return None
+    route = option or routes.default_route
+    raw = _model_map_settings(routes.delegation).get("options")
+    if route is None or not isinstance(raw, list):
+        return None
+    found = {_stripped(e.get("model")) for e in raw if isinstance(e, Mapping) and _text(e, "name") == route}
+    return found.pop() if len(found) == 1 else None
+
+
+@dataclass(frozen=True, slots=True)
+class RouteTarget:
+    """Where a named route goes. The address only tells two routes apart; it is never shown or passed on."""
+
+    provider: str
+    model: str
+    reasoning_effort: str | None
+    base_url: str | None
+
+
+def route_target(delegation: Mapping[str, Any], name: str) -> RouteTarget | None:
+    """The route of this name, or None when the configuration does not say it for certain."""
+    raw = _model_map_settings(delegation).get("options")
+    if _configured_backend(delegation) != "model_map" or not isinstance(raw, list):
+        return None
+    found = {
+        RouteTarget(
+            provider=_text(entry, "provider"),
+            model=option[1].model,
+            reasoning_effort=option[1].reasoning_effort,
+            base_url=_stripped(entry.get("base_url")),
+        )
+        for entry in raw
+        if (option := _parse_option(entry)) is not None and option[0] == name
+    }
+    return found.pop() if len(found) == 1 else None
 
 
 def _target_label(default_route: str | None) -> str:
@@ -154,6 +311,7 @@ def _resolve_main_default(delegation: Mapping[str, Any], member: str | None) -> 
     if member is not None:
         warning: str | None = None
     elif model is not None:
+        model = _display_value(model)
         warning = (
             f"Member models is 'main', but delegation.model pins every subagent to {model}. "
             "Members run on the subagent model. Clear delegation.model and delegation.provider "
@@ -161,6 +319,7 @@ def _resolve_main_default(delegation: Mapping[str, Any], member: str | None) -> 
         )
         values = {"pin": "model", "model": model}
     elif provider is not None:
+        provider = _display_value(provider)
         warning = (
             "Member models is 'main', but delegation.provider pins every subagent to provider "
             f"'{provider}'. Members run on the subagent model. Clear delegation.model and "
@@ -188,7 +347,7 @@ def _resolve_main_default(delegation: Mapping[str, Any], member: str | None) -> 
 
 
 def _resolve_main_model_map(
-    mmap: _ModelMapConfig,
+    mmap: RouteMap,
     lead_model: str | None,
     member: str | None,
 ) -> MemberRoute:
@@ -202,8 +361,10 @@ def _resolve_main_model_map(
                 if opt.model == lead:
                     matched = name
                     break
+    model_label = _display_value(lead or "unknown")
     if matched is not None:
-        effort = mmap.options[matched].reasoning_effort or "not set"
+        raw_effort = mmap.options[matched].reasoning_effort
+        effort = _display_value(raw_effort) if raw_effort else None
         return MemberRoute(
             mode="main",
             effective_mode="main",
@@ -213,13 +374,12 @@ def _resolve_main_model_map(
             available=True,
             warning=None,
             info=(
-                f"Members run on route '{matched}' ({lead}, effort {effort}); "
+                f"Members run on route '{matched}' ({model_label}, effort {effort or 'not set'}); "
                 "the effort comes from the route, not the main model."
             ),
             default_route=mmap.default_route,
-            values={"route": matched, "model": lead, "effort": mmap.options[matched].reasoning_effort},
+            values={"route": matched, "model": model_label, "effort": effort},
         )
-    model_label = lead or "unknown"
     target = _target_label(mmap.default_route)
     warning = (
         None
@@ -244,7 +404,7 @@ def _resolve_main_model_map(
 
 
 def _resolve_routes_model_map(
-    mmap: _ModelMapConfig,
+    mmap: RouteMap,
     requested: str | None,
     member: str | None,
     *,
@@ -305,7 +465,7 @@ def _resolve_routes_model_map(
 
 def resolve_member_route(
     mode: str,
-    delegation: Mapping[str, Any] | None,
+    delegation: Delegation | None,
     lead_model: str | None,
     requested: str | None = None,
     *,
@@ -313,10 +473,9 @@ def resolve_member_route(
 ) -> MemberRoute:
     """Resolve the effective Member model route for a Swarm Board mode or member."""
     normalized_mode = mode if isinstance(mode, str) and mode in MODES else DEFAULT_MODE
-    cfg: Mapping[str, Any] = delegation if isinstance(delegation, Mapping) else {}
-    backend = _configured_backend(cfg)
+    mmap = route_map(delegation if isinstance(delegation, (Mapping, RouteMap)) else {})
+    backend = mmap.backend
     effective_mode = _effective_mode(normalized_mode, backend)
-    mmap = _load_model_map(cfg) if backend == "model_map" else _ModelMapConfig({}, None)
 
     if effective_mode == "subagents":
         return MemberRoute(
@@ -332,7 +491,7 @@ def resolve_member_route(
         )
     if effective_mode == "main":
         if backend == "default":
-            return _resolve_main_default(cfg, member)
+            return _resolve_main_default(mmap.delegation, member)
         if backend == "model_map":
             return _resolve_main_model_map(mmap, lead_model, member)
         return MemberRoute(
@@ -347,11 +506,12 @@ def resolve_member_route(
             default_route=None,
         )
     if backend != "model_map":
+        backend_label = _display_value(backend)
         warning = (
             None
             if member is not None
             else (
-                f"Member models is 'routes', but delegation.backend is '{backend}'. "
+                f"Member models is 'routes', but delegation.backend is '{backend_label}'. "
                 "Members run on the subagent model. Turn on model routes "
                 "(hermes delegation config) and start a new session."
             )
@@ -366,6 +526,45 @@ def resolve_member_route(
             warning=warning,
             info=None,
             default_route=None,
-            values=None if member is not None else {"backend": backend},
+            values=None if member is not None else {"backend": backend_label},
         )
     return _resolve_routes_model_map(mmap, requested, member, mode=normalized_mode)
+
+
+def runs_on(route: MemberRoute) -> str:
+    """What a Member runs on in this mode when its job has no route of its own."""
+    if route.effective_mode == "main" and route.option is not None:
+        return f"the route '{route.option}'"
+    if route.backend == "model_map" or route.reason == "main_inherit":
+        return _target_label(route.default_route)
+    return "the subagent model"
+
+
+def allowed_routes(
+    mode: str,
+    delegation: Mapping[str, Any],
+    lead_model: str | None,
+    requested: str | None = None,
+    *,
+    member: str | None = None,
+) -> tuple[MemberRoute, tuple[AllowedRoute, ...]]:
+    """What the dispatch would do now, and the routes that it lets a Member have, in configured order.
+
+    The suggested route is the one that this Member gets, or that a Member without an option gets.
+    """
+    mmap = route_map(delegation)
+    route = resolve_member_route(mode, mmap, lead_model, requested, member=member)
+    if route.backend != "model_map":
+        return route, ()
+    suggested = route.option or mmap.default_route
+    keys, addresses = _private_patterns(_model_map_settings(delegation))
+    return route, tuple(
+        AllowedRoute(
+            name,
+            _public_description(option.description, keys, addresses),
+            name == mmap.default_route,
+            name == suggested,
+        )
+        for name, option in mmap.options.items()
+        if route.effective_mode == "routes" or name == suggested
+    )

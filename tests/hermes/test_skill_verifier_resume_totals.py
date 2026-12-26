@@ -19,18 +19,8 @@ class TestCoordinatorVerifierResumeAndTotals(unittest.TestCase):
     """AC 2: coordinator skill requires Board drain + status before verifier resume and table totals."""
 
     def _verifier_resume_rule(self) -> str:
-        keep_waves_apart = section_body(read_skill("coordinator"), "## Keep Waves apart")
-        match = re.search(
-            r"before\s+`?continue`?\s+on\s+a\s+`?verifier`?[^.\n]*",
-            keep_waves_apart,
-            re.IGNORECASE,
-        )
-        self.assertIsNotNone(
-            match,
-            "Expected a verifier-resume rule ('Before `continue` on a verifier, ...') in ## Keep Waves apart",
-        )
-        assert match is not None
-        return match.group(0)
+        checks = section_body(read_skill("coordinator"), "## Check deliveries")
+        return _unique_bullet(checks, "verifier resume", "Before `continue` on a verifier")
 
     def test_verifier_resume_requires_board_drain_status_and_cited_deliveries(self) -> None:
         rule = self._verifier_resume_rule()
@@ -38,11 +28,11 @@ class TestCoordinatorVerifierResumeAndTotals(unittest.TestCase):
 
         self.assertRegex(lower, r"\b(?:drain|read)\s+the\s+board\b")
         self.assertIn("`swarm_read()`", rule)
-        self.assertRegex(lower, r"`?swarm_read\(\)`?[^;.\n]*until\s+`?has_more`?\s+is\s+`?false`?")
+        self.assertRegex(lower, r"`swarm_read\(\)`, then each `next` given")
         self.assertIn('`swarm_admin(action="status")`', rule)
         self.assertRegex(
             lower,
-            r"\bcites?\b[^.\n]*`?continue`?\s+message[^.\n]*\bdelivery\s+posts\b[^.\n]*\bread\b",
+            r"\bcites?\b[^.\n]*\bdelivery\s+posts\b[^.\n]*\bread\b[^.\n]*`continue` message",
         )
         self.assertRegex(lower, r"\bevery\s+cited\s+part\b")
 
@@ -69,7 +59,7 @@ class TestCoordinatorVerifierResumeAndTotals(unittest.TestCase):
         )
 
     def test_final_answer_totals_come_from_joined_table_once(self) -> None:
-        operator_section = section_body(read_skill("coordinator"), "## Talking to the operator")
+        operator_section = section_body(read_skill("coordinator"), "## Resume, retire, close")
         bullet = _unique_bullet(operator_section, "Final message", "**Final message.**")
         lower = bullet.lower()
 

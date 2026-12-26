@@ -2,13 +2,15 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { act, button, cleanup, click, member, openPane, setup, textOf } from './harness.mjs'
+import { alongPath, pathPoints } from './mentions-rows-616-checks.mjs'
 
 const cleanups = []
 afterEach(async () => { for (const fn of cleanups.splice(0).reverse()) fn(); await cleanup() })
 const requireEl = (root, sel) => { const el = root.querySelector(sel); if (!el) throw new Error(`missing ${sel}`); return el }
 const parsePx = (v, fb = 0) => { const n = parseFloat(v); return !v || !Number.isFinite(n) ? fb : v.trim().endsWith('rem') ? n * 16 : n }
 const inRect = ([x, y], r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
-const EDGE_RE = /^M\s*([-+\d.eE]+)[\s,]+([-+\d.eE]+)\s*Q\s*([-+\d.eE]+)[\s,]+([-+\d.eE]+)[\s,]+([-+\d.eE]+)[\s,]+([-+\d.eE]+)$/
+
+const RING_RE = /^M\s*([-+\d.eE]+)[\s,]+([-+\d.eE]+)\s*Q\s*([-+\d.eE]+)[\s,]+([-+\d.eE]+)[\s,]+([-+\d.eE]+)[\s,]+([-+\d.eE]+)$/
 
 function mockGraphWidth(initialWidth) {
   let [width, applied] = [initialWidth, null]
@@ -32,11 +34,15 @@ function mockGraphWidth(initialWidth) {
 function parseEdge(edgeEl) {
   const key = edgeEl.getAttribute('data-mentions-edge') ?? ''
   const [from, to] = key.split('->')
-  const m = EDGE_RE.exec((edgeEl.getAttribute('d') ?? '').trim())
-  if (!m) throw new Error(`unparseable quadratic Bezier for ${key}: ${edgeEl.getAttribute('d')}`)
-  const [, x1, y1, cx, cy, x2, y2] = m.map(Number)
-  const at = (u) => { const k = 1 - u; return [k * k * x1 + 2 * k * u * cx + u * u * x2, k * k * y1 + 2 * k * u * cy + u * u * y2] }
-  return { key, from, to, x2, y2, sw: Number(edgeEl.getAttribute('stroke-width')), at }
+  const d = (edgeEl.getAttribute('d') ?? '').trim()
+  const rows = edgeEl.closest('[data-mentions-graph]').getAttribute('data-layout') === 'rows'
+  const ring = rows ? null : RING_RE.exec(d)
+  if (!rows && !ring) throw new Error(`an arrow of the ring is one quadratic curve, ${key} is ${d}`)
+  const [, x1, y1, cx, cy, ex, ey] = (ring ?? []).map(Number)
+  const at = rows ? alongPath(d) : (u) => { const k = 1 - u; return [k * k * x1 + 2 * k * u * cx + u * u * ex, k * k * y1 + 2 * k * u * cy + u * u * ey] }
+  const [x2, y2] = at(1)
+  const points = () => pathPoints(edgeEl.getAttribute('d'))
+  return { key, from, to, points, x2, y2, sw: Number(edgeEl.getAttribute('stroke-width')), at }
 }
 
 function measureEdge(edgeEl, occluders) {
@@ -97,9 +103,21 @@ function assertEdgeLegible(edgeEl, occluders, ctx) {
   assert.equal(m.tipClear, true, `${ctx} ${m.key}: arrowhead tip covered (tipClear=false, visibleShaft=${m.visibleShaft.toFixed(2)}px)`)
   assert.ok(m.visibleShaft >= 8, `${ctx} ${m.key}: visibleShaft ${m.visibleShaft.toFixed(2)}px < 8px`)
 }
+/** The share of the way of one arrow on which the ink of the other is at least 1 px away. */
+function shareApart(edgeA, edgeB) {
+  const [a, b] = [parseEdge(edgeA), parseEdge(edgeB)]
+  const [mine, other, apart] = [a.points(), b.points(), (a.sw + b.sw) / 2 + 1]
+  return mine.filter(([x, y]) => other.every(([u, v]) => Math.hypot(x - u, y - v) >= apart)).length / mine.length
+}
 function assertPairReadable(edgeA, edgeB, occluders, ctx) {
   const [gap, e] = [measurePairGap(edgeA, edgeB), parseEdge(edgeA)]
-  assert.ok(gap.midGap >= gap.required, `${ctx} ${e.from}<->${e.to}: midGap ${gap.midGap.toFixed(2)}px < required ${gap.required.toFixed(2)}px (sw ${gap.swA}/${gap.swB})`)
+  // In rows the two arrows have lanes and turns, so their middles say little: they stay apart along the way.
+  if (edgeA.closest('[data-mentions-graph]').getAttribute('data-layout') === 'rows') {
+    const share = shareApart(edgeA, edgeB)
+    // With every Member posting to all and @all expanded, 20 names have 380 arrows, and most arrows to one name join.
+    const least = ctx.includes('expand=true') ? 0.4 : 0.7
+    assert.ok(share >= least, `${ctx} ${e.from}<->${e.to}: apart on ${(100 * share).toFixed(0)}% of the way`)
+  } else assert.ok(gap.midGap >= gap.required, `${ctx} ${e.from}<->${e.to}: midGap ${gap.midGap.toFixed(2)}px < required ${gap.required.toFixed(2)}px (sw ${gap.swA}/${gap.swB})`)
   assertEdgeLegible(edgeA, occluders, ctx); assertEdgeLegible(edgeB, occluders, ctx)
 }
 const assertAllPairs = (edges, edgeByKey, occluders, ctx) => { for (const el of edges) { const [from, to] = (el.getAttribute('data-mentions-edge') ?? '').split('->'); if (from < to && edgeByKey.has(`${to}->${from}`)) assertPairReadable(el, edgeByKey.get(`${to}->${from}`), occluders, ctx) } }
@@ -112,7 +130,7 @@ for (const [mode, title, rows] of [
     const { members, posts } = captureFixture()
     const { pane, stage } = await openMentions(members, posts, 356)
     for (const [width, hide, expand] of rows) {
-      await stage.resize(width); await setToggle(pane, 'hide-inactive', hide); await setToggle(pane, 'expand-all', expand)
+      await stage.resize(width); await setToggle(pane, 'hide-retired', hide); await setToggle(pane, 'expand-all', expand)
       const { occluders, edges, edgeByKey } = readScene(pane)
       const ctx = `${mode}@${width}(hide=${hide},expand=${expand})`
       if (mode === 'A') {
@@ -128,16 +146,24 @@ for (const [mode, title, rows] of [
   })
 }
 
-test('Sweep (2..20 Members x widths 336/356/360/380 x both toggles): Requirements A and B hold on every edge and pair', async () => {
+// The first size of each part, up to 20 Members in the last. The cost grows with the square of the size,
+// so the cuts follow the measured time: each part has the time limit of one test for itself.
+const SWEEP_PARTS = [2, 12, 16, 18, 20]
+
+async function sweep(first, last) {
   const roster = [member('coordinator', { role: 'coordinator' }), ...Array.from({ length: 19 }, (_, i) => member(`m-${i + 1}`, i === 4 ? { run_state: 'killed', status: 'done', killed_at: 1_800_000_999 } : {}))]
   const heavy = [['coordinator', '@m-1 @m-2 @m-3'], ['m-1', '@coordinator @m-2 @m-3'], ['m-2', '@coordinator @m-1 @m-3'], ['m-3', '@coordinator @m-1 @m-2 @m-4'], ['m-4', '@m-3 @m-5'], ['m-5', '@m-4']]
   const posts = [...roster.map((m) => ({ author: m.name, text: '@all sync' })), ...heavy.flatMap(([author, t]) => Array.from({ length: 16 }, (_, i) => ({ author, text: `${t} #${i + 1}` })))]
   const { env, pane, stage } = await openMentions(roster.slice(0, 2), posts, 336)
+  // The rows keep the order in which the names came, so a later part first lets the roster grow name by name to its
+  // first size. The retired are hidden there, as each size leaves them.
+  if (first > 2) await setToggle(pane, 'hide-retired', true)
   let dir = 0
-  for (let n = 2; n <= 20; n += 1) {
+  for (let n = 2; n <= last; n += 1) {
     if (n > 2) { env.backend.setMembers('sw1', roster.slice(0, n)); await env.tick() }
+    if (n < first) continue
     for (const [hide, expand] of [[false, false], [false, true], [true, true], [true, false]]) {
-      await setToggle(pane, 'hide-inactive', hide); await setToggle(pane, 'expand-all', expand)
+      await setToggle(pane, 'hide-retired', hide); await setToggle(pane, 'expand-all', expand)
       for (const width of (dir++ % 2 === 0 ? [336, 356, 360, 380] : [380, 360, 356, 336])) {
         await stage.resize(width)
         const { occluders, edges, edgeByKey } = readScene(pane)
@@ -148,4 +174,9 @@ test('Sweep (2..20 Members x widths 336/356/360/380 x both toggles): Requirement
       }
     }
   }
-})
+}
+
+for (const [i, first] of SWEEP_PARTS.entries()) {
+  const last = i + 1 < SWEEP_PARTS.length ? SWEEP_PARTS[i + 1] - 1 : 20
+  test(`Sweep (${first}..${last} Members x widths 336/356/360/380 x both toggles): Requirements A and B hold on every edge and pair`, () => sweep(first, last))
+}

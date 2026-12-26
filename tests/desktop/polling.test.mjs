@@ -23,9 +23,10 @@ test('the Swarm list is polled with its rev token and an unchanged answer is a n
   await env.tick()
   const lists = env.paths().filter((p) => p.startsWith('/swarms') && !p.startsWith('/swarms/'))
   assert.equal(lists[0], '/swarms')
-  const token = env.backend.handle('/swarms').rev
-  assert.equal(lists[1], `/swarms?rev=${encodeURIComponent(token)}`)
-  assert.deepEqual(env.backend.handle(lists[1]), { rev: token, unchanged: true })
+  assert.equal(lists[1], '/swarms?state=active', 'a closed pane goes on with the active ones, which have a token of their own')
+  const token = env.backend.handle('/swarms?state=active').rev
+  assert.equal(lists[2], `/swarms?state=active&rev=${encodeURIComponent(token)}`)
+  assert.deepEqual(env.backend.handle(lists[2]), { rev: token, unchanged: true })
   assert.equal(textOf(chip), 'Swarm: 1 running', 'the unchanged answer kept the list')
 })
 

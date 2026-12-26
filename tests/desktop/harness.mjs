@@ -1,11 +1,39 @@
 // Test harness for desktop/plugin.js: maps `@hermes/plugin-sdk` to ./fake-sdk.mjs and `react` to
 // the React that Hermes Desktop itself ships, mounts contributions with react-dom in jsdom, and
 // provides a fake plugin `ctx` plus a fake backend that follows swarm_board/api/handlers.py.
+import assert from 'node:assert/strict'
 import { existsSync, readdirSync } from 'node:fs'
 import { createRequire, registerHooks } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import './dom-assert-guard.mjs'
+
+// Times render in one fixed zone on every host, so a test can expect a literal time string. It is
+// not UTC on purpose: code that slices a UTC ISO string instead of formatting local time shows up.
+process.env.TZ = 'America/Sao_Paulo'
+
+// The wall clock the plugin reads (`Date.now()`, `new Date()`) is the harness's virtual clock: it
+// stands still at `wallStartMs` plus what `advance` moved, so elapsed labels are deterministic.
+// Fixture posts are stamped 1_800_000_000 + seq, so the default start is the same day, 10 min later.
+export const WALL_START_SECONDS = 1_800_000_600
+const RealDate = globalThis.Date
+let wallStartMs = WALL_START_SECONDS * 1000
+let virtualMs = 0
+const wallNow = () => wallStartMs + virtualMs
+class VirtualDate extends RealDate {
+  constructor(...args) {
+    super(...(args.length ? args : [wallNow()]))
+  }
+}
+VirtualDate.now = wallNow
+globalThis.Date = VirtualDate
+/** Start the wall clock at `seconds` (default WALL_START_SECONDS) with the virtual clock at 0, and
+ *  undo a test's own `Date.now` override. */
+function resetWallClock(seconds = WALL_START_SECONDS) {
+  wallStartMs = seconds * 1000
+  virtualMs = 0
+  VirtualDate.now = wallNow
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 export const REPO = path.resolve(here, '../..')
@@ -58,6 +86,55 @@ registerHooks({
 })
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
+// The pane measures inline post leading and row padding on every feed update.
+// Only shortcut literal values that jsdom returns verbatim. In particular, do
+// not guess inheritance or defaults: form controls have their own UA rules.
+const nativeStyle = dom.window.getComputedStyle.bind(dom.window)
+dom.window.getComputedStyle = (el, pseudo) => {
+  if (pseudo != null || el?.ownerDocument !== dom.window.document || el.ownerDocument.styleSheets.length ||
+      !(el instanceof dom.window.HTMLElement) || !(el.hasAttribute('data-post-body') || el.hasAttribute('data-seq'))) {
+    return nativeStyle(el, pseudo)
+  }
+  const { lineHeight, paddingTop, paddingBottom } = el.style
+  const padding = /^\d+(?:\.\d+)?(?:px|rem)$/
+  const inline = {
+    __proto__: null,
+    lineHeight: /^\d+(?:\.\d+)?$/.test(lineHeight) ? lineHeight : undefined,
+    paddingTop: padding.test(paddingTop) ? paddingTop : undefined,
+    paddingBottom: padding.test(paddingBottom) ? paddingBottom : undefined,
+  }
+  // jsdom snapshots the declaration, even for properties first read after a
+  // mutation. Preserve inherited inline styles without cloning the feed.
+  const path = []
+  for (let node = el; node; node = node.parentElement) {
+    path.push({ node, style: node.getAttribute('style') })
+  }
+  let computed
+  const full = () => {
+    if (computed) return computed
+    const doc = dom.window.document
+    if (!doc.styleSheets.length && path.every(({ node, style }, i) =>
+      node.getAttribute('style') === style && node.parentElement === (path[i + 1]?.node ?? null))) {
+      computed = nativeStyle(el)
+    } else {
+      const snapshot = doc.implementation.createHTMLDocument()
+      let parent = snapshot.createDocumentFragment()
+      for (const { node, style } of path.reverse()) {
+        parent = parent.appendChild(snapshot.importNode(node, false))
+        if (style === null) parent.removeAttribute('style')
+        else parent.setAttribute('style', style)
+      }
+      computed = nativeStyle(parent)
+    }
+    return computed
+  }
+  return new Proxy({}, {
+    get(_, key) {
+      const value = inline[key] ?? full()[key]
+      return typeof value === 'function' ? value.bind(full()) : value
+    },
+  })
+}
 let documentHidden = false
 Object.defineProperty(dom.window.document, 'visibilityState', {
   configurable: true,
@@ -124,6 +201,7 @@ export async function cleanup() {
   }
   documentHidden = false
   restoreLayout?.()
+  resetWallClock()
 }
 
 // JSDOM has no layout. `fakeFeedLayout` gives the Board feed (`[data-board-feed]`) a viewport of
@@ -131,7 +209,7 @@ export async function cleanup() {
 // given), a clamped `scrollTop`, `getBoundingClientRect` for the feed and its direct children,
 // and makes `scrollIntoView` on a post scroll the feed so that post sits at the top.
 let restoreLayout = null
-export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 100, lineHeight, bodyHeight, fast = false } = {}) {
+export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 100, lineHeight, bodyHeight } = {}) {
   restoreLayout?.()
   let width = clientWidth
   const proto = dom.window.HTMLElement.prototype
@@ -149,7 +227,7 @@ export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 1
     const rawSeq = seqAttr !== undefined ? seqAttr : el.closest?.('[data-seq]')?.getAttribute('data-seq')
     const seq = rawSeq != null ? Number(rawSeq) : null
     if (typeof bodyHeight === 'function') {
-      const measured = bodyHeight(el, { seq, width, text: el.textContent ?? '' })
+      const measured = bodyHeight(el, { seq, width, get text() { return el.textContent ?? '' } })
       if (measured != null) return Number(measured) || 0
     } else if (typeof bodyHeight === 'number') {
       return bodyHeight
@@ -159,7 +237,6 @@ export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 1
     return original.scrollHeight?.get?.call(el) ?? 0
   }
   const postBodyOf = (child) => {
-    if (!fast) return child?.querySelector?.('[data-post-body]')
     if (!child) return null
     if (bodies.has(child)) {
       const cached = bodies.get(child)
@@ -175,45 +252,38 @@ export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 1
     if (body) {
       const folded = body.getAttribute('data-folded') === 'true'
       const cap = folded ? parseFloat(body.style?.maxHeight) : NaN
-      const visibleBody =
-        Number.isFinite(cap) && cap > 0
-          ? cap
-          : fast
-            ? postBodyHeight(body, child.getAttribute?.('data-seq'))
-            : postBodyHeight(body)
+      const visibleBody = Number.isFinite(cap) && cap > 0
+        ? cap
+        : postBodyHeight(body, child.getAttribute('data-seq') ?? undefined)
       return 40 + visibleBody
     }
     return 32
   }
-  const contentHeight = (el) => {
+  // Measure the target and, only when needed for clamping, the remaining rows.
+  const measure = (feed, target, needTotal = true) => {
+    const fixed = bodyHeight === undefined
     let total = 0
-    if (fast) {
-      for (let child = el.firstElementChild; child; child = child.nextElementSibling) total += childHeight(child)
-    } else {
-      for (const child of el.children) total += childHeight(child)
-    }
-    return total
-  }
-  const offsetBefore = (feed, target) => {
     let y = 0
-    if (fast) {
+    let height = 0
+    if (!fixed || target) {
       for (let child = feed.firstElementChild; child; child = child.nextElementSibling) {
-        if (child === target) return y
-        y += childHeight(child)
+        const h = childHeight(child)
+        if (child === target) {
+          y = total
+          height = h
+          if (fixed || !needTotal) break
+        }
+        total += h
       }
-      return -1
     }
-    for (const child of feed.children) {
-      if (child === target) return y
-      y += childHeight(child)
-    }
-    return -1
+    if (fixed) total = feed.childElementCount * postHeight
+    return { total, y, height }
   }
-  const maxTop = (el) => Math.max(0, contentHeight(el) - clientHeight)
+  const clamp = (top, total) => Math.min(top, Math.max(0, total - clientHeight))
   Object.defineProperty(proto, 'scrollHeight', {
     configurable: true,
     get() {
-      if (isFeed(this)) return contentHeight(this)
+      if (isFeed(this)) return measure(this).total
       if (bodyHeight !== undefined && isPostBody(this)) return postBodyHeight(this)
       return original.scrollHeight?.get?.call(this) ?? 0
     },
@@ -230,20 +300,23 @@ export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 1
       return isFeed(this) && width !== undefined ? width : (original.clientWidth?.get?.call(this) ?? 0)
     },
   })
+  function readTop() {
+    const top = tops.get(this) ?? 0
+    return top ? clamp(top, measure(this).total) : 0
+  }
   Object.defineProperty(proto, 'scrollTop', {
     configurable: true,
-    get() {
-      return isFeed(this) ? Math.min(maxTop(this), tops.get(this) ?? 0) : 0
-    },
+    get: readTop,
     set(value) {
-      if (isFeed(this)) tops.set(this, Math.min(maxTop(this), Math.max(0, Number(value) || 0)))
+      if (!isFeed(this)) return
+      const top = Math.max(0, Number(value) || 0)
+      tops.set(this, top ? clamp(top, measure(this).total) : 0)
     },
   })
   proto.scrollIntoView = function scrollIntoView() {
     const feed = this.closest?.('[data-board-feed]')
     if (!feed) return
-    const y = offsetBefore(feed, this)
-    feed.scrollTop = y >= 0 ? y : 0
+    feed.scrollTop = measure(feed, this, false).y
     feed.dispatchEvent(new dom.window.Event('scroll'))
   }
   proto.getBoundingClientRect = function getBoundingClientRect() {
@@ -260,9 +333,13 @@ export function fakeFeedLayout({ clientHeight = 300, clientWidth, postHeight = 1
       }
     }
     if (this.parentElement && isFeed(this.parentElement)) {
-      const y = offsetBefore(this.parentElement, this)
-      const h = childHeight(this)
-      const top = (y >= 0 ? y : 0) - this.parentElement.scrollTop
+      const feed = this.parentElement
+      // Flex layouts can replace scrollTop with their own clamping and rounding.
+      const ownLayout = !Object.hasOwn(feed, 'scrollTop') &&
+        Object.getOwnPropertyDescriptor(proto, 'scrollTop')?.get === readTop
+      const raw = ownLayout ? tops.get(feed) ?? 0 : feed.scrollTop
+      const { y, height: h, total } = measure(feed, this, ownLayout && raw > 0)
+      const top = y - (ownLayout && raw > 0 ? clamp(raw, total) : raw)
       return { top, bottom: top + h, left: 0, right: width ?? 0, width: width ?? 0, height: h, x: 0, y: top }
     }
     return (
@@ -340,8 +417,8 @@ export function buttons(container) {
   return [...container.querySelectorAll('button')]
 }
 
-/** A button's name for `button` / `hasButton`: its text, or a tab's label without its count. */
-const nameOf = (b) => textOf(b.querySelector('[data-tab-label]') ?? b)
+/** A button's name for `button` / `hasButton`: its text, or the label of a tab or of Load earlier without its counts. */
+const nameOf = (b) => textOf(b.querySelector('[data-tab-label], [data-board-earlier-label]') ?? b)
 
 /** The button whose visible text equals (or, with a RegExp, matches) `label`; throws if absent. */
 export function button(container, label) {
@@ -363,6 +440,12 @@ export async function click(el) {
     el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
   })
   await settle()
+}
+
+/** Draws the retired Members too: the Graph of an active Swarm starts without them. */
+export async function showRetired(pane) {
+  const toggle = pane.querySelector('[data-mentions-toggle="hide-retired"][aria-checked="true"]')
+  if (toggle) await click(toggle)
 }
 
 export async function select(el, value) {
@@ -399,6 +482,7 @@ export function makeCtx(backend) {
   const timeouts = []
   const disposers = []
   const listeners = []
+  const heard = [] // the listeners of the gateway stream, `{ type, fn, live }`
   const contributions = []
   const store = new Map()
   let now = 0
@@ -438,6 +522,14 @@ export function makeCtx(backend) {
         record.live = false
       }
     },
+    // contrib/events.ts: a listener that throws stops no other one, and unload removes it.
+    onEvent(type, fn) {
+      const record = { type, fn, live: true }
+      heard.push(record)
+      return () => {
+        record.live = false
+      }
+    },
     async rest(requestPath, opts) {
       calls.push({ path: requestPath, opts })
       return structuredClone(await backend.handle(requestPath, opts))
@@ -472,6 +564,16 @@ export function makeCtx(backend) {
     liveIntervals: () => intervals.filter((t) => t.live),
     liveTimeouts: () => timeouts.filter((t) => t.live),
     liveListeners: () => listeners.filter((l) => l.live),
+    /** The types of gateway events that the plugin hears. */
+    hears: () => heard.filter((l) => l.live).map((l) => l.type),
+    /** Deliver `count` events of the engine to the pane, as `broadcast_plugin_event` does, in one turn. */
+    async news(count = 1) {
+      const type = 'plugin.swarm-board.changed'
+      await act(async () => {
+        for (let i = 0; i < count; i += 1) for (const l of heard) if (l.live && l.type === type) l.fn({ type, session_id: '', payload: {} })
+      })
+      await settle()
+    },
     /** How many timers the plugin ever asked ctx for. */
     timersCreated: () => intervals.length + timeouts.length,
     /** Run every pending timeout once, then every live interval once, as the host clock would. */
@@ -485,7 +587,8 @@ export function makeCtx(backend) {
       })
       await settle()
     },
-    /** Advance the virtual clock by `ms` and fire every live timeout due by then, earliest first. */
+    /** Advance the virtual clock, and with it the wall clock, by `ms` and fire every live timeout due
+     *  by then, earliest first. */
     async advance(ms) {
       const target = now + Math.max(0, Number(ms) || 0)
       await act(async () => {
@@ -494,10 +597,19 @@ export function makeCtx(backend) {
           if (!due.length) break
           const timer = due[0]
           now = Math.max(now, timer.at)
+          virtualMs = now
           timer.live = false
           await timer.fn()
         }
         now = target
+        virtualMs = now
+      })
+      await settle()
+    },
+    /** Run every live interval of period `ms` once (the clock does not move; `advance` moves it). */
+    async fireIntervals(ms) {
+      await act(async () => {
+        for (const timer of intervals.filter((t) => t.live && t.ms === ms)) await timer.fn()
       })
       await settle()
     },
@@ -508,6 +620,7 @@ export function makeCtx(backend) {
         if (record.live) record.target.removeEventListener(record.type, record.listener, record.options)
         record.live = false
       }
+      for (const record of heard) record.live = false
       for (const fn of disposers.splice(0)) fn()
     },
   }
@@ -522,7 +635,7 @@ const STATUSES = ['done', 'review', 'working', 'needs_attention', 'idle', 'queue
 const stallEpisode = (stall) =>
   stall?.stalled ? `ep:${stall.last_activity_at ?? ''}:${stall.reason ?? ''}:${stall.evidence_seq ?? ''}` : null
 
-function httpError(status, code, message) {
+export function httpError(status, code, message) {
   const error = new Error(`${status} ${code}: ${message}`)
   error.status = status
   error.body = { detail: { code, message } }
@@ -542,9 +655,14 @@ export function member(name, overrides = {}) {
   }
 }
 
-/** One Run of `member` for a Swarm spec's `runs` (MemberRunRecord in swarm_board/core/models.py). */
+/** A stopped Member that needs attention. */
+export const attentionMember = (name, extra = {}) => member(name, { status: 'needs_attention', run_state: 'stopped', ...extra })
+
+/** One Run of `member` for a Swarm spec's `runs` (MemberRunRecord in swarm_board/core/models.py). The engine says who
+ *  named each model, so a Run with a `model` was asked for it and the host reported it, unless `models` says otherwise. */
 export function run(memberName, overrides = {}) {
-  return { member: memberName, ended_at: null, end_status: null, ended_with_unread: false, ...overrides }
+  const models = overrides.model ? { models: { requested: overrides.model, reported_by_host: overrides.model } } : {}
+  return { member: memberName, ended_at: null, end_status: null, ended_with_unread: false, ...models, ...overrides }
 }
 
 const runRecord = (swarmId, id, spec) => ({
@@ -564,15 +682,19 @@ const memberRecord = (swarmId, m) => ({
   name: m.name,
   role: m.role,
   option_hint: m.option_hint ?? null,
-  workspace_policy: 'inherit',
-  owned_paths: [],
-  brief_seq: null,
+  workspace_policy: m.workspace_policy ?? 'inherit',
+  owned_paths: m.owned_paths ?? [],
+  brief_seq: m.brief_seq ?? null,
   run_state: m.run_state,
   subagent_id: m.subagent_id ?? null,
   child_session_id: m.child_session_id ?? null,
   killed_at: m.killed_at ?? null,
-  created_at: 1_800_000_000,
+  created_at: m.created_at ?? 1_800_000_000,
   updated_at: 1_800_000_000,
+  // Only a Member that another one leads has it.
+  ...(m.manager !== undefined ? { manager: m.manager } : {}),
+  ...(m.brief_title !== undefined ? { brief_title: m.brief_title } : {}),
+  ...(m.post_count !== undefined ? { post_count: m.post_count } : {}),
 })
 
 /** The Overview row the detail route serializes (MemberOverview in swarm_board/core/projection.py). */
@@ -590,6 +712,14 @@ const overviewRow = (m) => ({
   reason: m.reason ?? null,
   evidence_seq: m.evidence_seq ?? null,
   next_actor: m.next_actor ?? null,
+  state: m.state ?? null,
+  state_reason: m.state_reason ?? null,
+  verdict: m.verdict ?? null,
+  // Only the row of a Member with an unresolved failure has it, and never from an older engine.
+  ...(m.failure_kind !== undefined ? { failure_kind: m.failure_kind } : {}),
+  ...(m.acting !== undefined ? { acting: m.acting } : {}),
+  // Only the row of a silent Member has it, and never from an older engine.
+  ...(m.silent_after_seconds !== undefined ? { silent_after_seconds: m.silent_after_seconds } : {}),
 })
 
 // -- fake gateway (mirrors the `session.transcript` wire contract) ----------------------------
@@ -725,6 +855,10 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         state: spec.state ?? 'active',
         goal: spec.goal ?? null,
         plan: spec.plan ?? {},
+        thread_times: spec.thread_times,
+        task_counts: spec.task_counts,
+        member_groups: spec.member_groups,
+        verdicts: spec.verdicts,
         members: spec.members ?? [],
         runs: (spec.runs ?? []).map((run, i) => runRecord(spec.id, i + 1, run)),
         leadSessionId: spec.lead_session_id ?? 'lead-session',
@@ -740,7 +874,7 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
           threshold_seconds: 600,
           last_activity_at: 1_800_000_000,
         },
-        created_at: 1_800_000_000,
+        created_at: spec.created_at ?? 1_800_000_000,
         updated_at: 1_800_000_000,
         closed_at: null,
       }
@@ -762,7 +896,8 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         text,
         mentions,
         mention_all: post.mention_all ?? /@all\b/.test(text),
-        refs: post.refs ?? [],
+        // The engine stores the numbers that a text cites; an older one also stored later numbers.
+        refs: post.refs ?? [...text.matchAll(/(?<![\w&#/-])#([1-9]\d{0,8})(?![\w-])/g)].map((m) => Number(m[1])),
         created_at: 1_800_000_000 + seq,
       })
       if (bump) swarm.rev += 1
@@ -790,6 +925,11 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
       swarm.plan = plan
       swarm.rev += 1
     },
+    /** The counts of the tasks by thread and task, as the detail names them. */
+    setTaskCounts(id, counts) {
+      state.get(id).task_counts = counts
+      state.get(id).rev += 1
+    },
     setStall(id, stall) {
       Object.assign(state.get(id).stall, stall)
     },
@@ -808,9 +948,10 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         id: swarm.id,
         title: swarm.title,
         state: swarm.state,
+        lead_session_id: swarm.leadSessionId,
         head_seq: swarm.posts.length,
         rev: swarm.rev,
-        running_count: workers.filter((m) => m.run_state === 'running').length,
+        running_count: workers.filter((m) => m.run_state === 'running' && m.rule !== 'run_unconfirmed').length,
         member_count: workers.length,
         stalled: swarm.stall.stalled,
         reason: swarm.stall.reason ?? null,
@@ -879,6 +1020,10 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         swarm: backend.swarmDto(swarm),
         plan: swarm.plan,
         ...derived,
+        ...(swarm.thread_times !== undefined ? { thread_times: swarm.thread_times } : {}),
+        ...(swarm.task_counts !== undefined ? { task_counts: swarm.task_counts } : {}),
+        ...(swarm.verdicts !== undefined ? { verdicts: swarm.verdicts } : {}),
+        ...(swarm.member_groups !== undefined ? { member_groups: swarm.member_groups } : {}),
         members: swarm.members.map((m) => memberRecord(swarm.id, m)),
         runs: swarm.runs,
         messages,
@@ -902,7 +1047,7 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         return {
           ok: true,
           plugin: 'swarm-board',
-          version: '1.0.0-beta.1',
+          version: '1.0.0-beta.2',
           db: {
             exists: all.length > 0,
             journal_mode: 'wal',
@@ -926,7 +1071,7 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         const summaries = [...state.values()]
           .filter((s) => wanted === 'all' || s.state === wanted)
           .map((s) => backend.summary(s))
-        const token = JSON.stringify([wanted, summaries.map((s) => [s.id, s.rev, s.stalled, s.needs_attention, s.lead_ended, s.stall_episode])])
+        const token = JSON.stringify([wanted, summaries.map((s) => [s.id, s.rev, s.stalled, s.needs_attention, s.lead_ended, s.stall_episode, s.lead_activity])])
         if (query.get('rev') === token) return { rev: token, unchanged: true }
         return { rev: token, unchanged: false, state: wanted, swarms: summaries }
       }
@@ -977,13 +1122,19 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
   return backend
 }
 
-/** Register the plugin against a fresh fake ctx and backend. */
+/** Register the plugin against a fresh fake ctx and backend; `options.now` (Unix seconds) starts the wall clock. */
 export async function setup(options = {}) {
   const { fake } = await loadFakeSdk()
   fake.reset()
   const backend = options.backend ?? fakeBackend(options)
+  resetWallClock(options.now)
   if (options.gateway) fake.gateway = (method, params) => options.gateway.handle(method, params)
   const fakeCtx = makeCtx(backend)
+  // What an earlier start of the plugin left on this computer.
+  for (const [key, value] of Object.entries(options.storage ?? {})) fakeCtx.ctx.storage.set(key, value)
+  // An older host does not have every function of `ctx`.
+  for (const name of options.without ?? []) delete fakeCtx.ctx[name]
+  if (options.isDeaf) delete fakeCtx.ctx.onEvent // a host without that API
   const plugin = await loadPlugin()
   plugin.register(fakeCtx.ctx)
   return { plugin, backend, fake, ...fakeCtx }
@@ -999,8 +1150,33 @@ export async function openMembers({ swarm = {}, ...options } = {}) {
   return { env, pane }
 }
 
+/** The Overview tab of one Swarm `Ship`; options go to `setup`. */
+export async function openOverview(swarm, options = {}) {
+  const env = await setup({ ...options, swarms: [{ id: 'sw1', title: 'Ship', ...swarm }] })
+  const pane = await openPane(env)
+  await click(button(pane, /Ship/))
+  await env.tick()
+  return { env, pane }
+}
+
+/** No raw code of `codes` in the text or the names of `root`. `unknown` is also a common word: in a text, only alone it is a raw code. */
+export function assertNoRawCodeOf(codes, root, label) {
+  const text = textOf(root)
+  for (const code of codes) {
+    if (code !== 'unknown') assert.equal(text.includes(code), false, `${label}: raw "${code}" in text`)
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      assert.notEqual(textOf(el), code, `${label}: bare raw "${code}"`)
+      for (const a of ['title', 'aria-label', 'data-tip']) assert.equal((el.getAttribute(a) ?? '').includes(code), false, `${label}: raw "${code}" in ${a}`)
+    }
+  }
+}
+
+/** The storage key of the reader's mark for Swarm `id` of a connection ('' while the host names none) and profile. */
+export const readMarkKey = (id = 'sw1', connection = '', profile = 'default') => `readMark.${JSON.stringify([connection, profile, id])}`
+
 /** The Members tab row of Member `name`, or null. */
 export const memberRow = (pane, name) => pane.querySelector(`[data-member-row="${name}"]`)
+export const antOf = (pane, name) => memberRow(pane, name)?.querySelector('[data-ant]') ?? null
 
 /** Open the pane through the command palette row and mount what `host.openWorkspace` received. */
 export async function openPane(env) {

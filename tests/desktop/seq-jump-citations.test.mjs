@@ -1,46 +1,13 @@
-// postSegments citation rules (1-9 digits, boundaries, code fences) on Board and Replay caption.
+// The Board and the Replay caption link the same numbers. The rules are in one-address-rule-634.test.mjs.
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import { afterEach, test } from 'node:test'
-import { pathToFileURL } from 'node:url'
 
-import { PLUGIN_PATH, REPO, click } from './harness.mjs'
-import { openBoard, postSegments, req, teardown } from './seq-jump.mjs'
-
-const { stripLeadingMentions } = await import(pathToFileURL(PLUGIN_PATH).href)
+import { click } from './harness.mjs'
+import { openBoard, req, teardown } from './seq-jump.mjs'
 
 afterEach(teardown)
 
-const seqsOf = (text) => postSegments(text).filter((s) => s.seq !== undefined).map((s) => s.seq)
-const joinedOf = (text) => postSegments(text).map((s) => s.text).join('')
 const refAttrs = (root) => [...root.querySelectorAll('[data-seq-ref]')].map((el) => el.getAttribute('data-seq-ref'))
-
-function loadSharedSeqRefCases() {
-  const source = fs.readFileSync(path.join(REPO, 'tests', 'core', 'test_mentions.py'), 'utf8')
-  const match = source.match(/^SHARED_SEQ_REF_CASES_JSON\s*=\s*r"""([\s\S]*?)"""/m)
-  assert.equal(match !== null, true, 'SHARED_SEQ_REF_CASES_JSON block must exist in tests/core/test_mentions.py')
-  const raw = match[1].trim()
-  assert.equal(raw.length > 0, true, 'SHARED_SEQ_REF_CASES_JSON block must not be empty')
-  const cases = JSON.parse(raw)
-  assert.equal(Array.isArray(cases) && cases.length > 0, true, 'SHARED_SEQ_REF_CASES_JSON must be a non-empty array')
-  return cases
-}
-
-test('postSegments parses only valid 1-9 digit #seq citations outside words, paths, entities, and code fences', () => {
-  const cases = loadSharedSeqRefCases()
-  for (const [input, expected, recipients = [], desktopExpected = expected] of cases) {
-    const body =
-      recipients.length > 0
-        ? stripLeadingMentions(input, {
-            mention_all: recipients.includes('all'),
-            mentions: recipients.filter((r) => r !== 'all'),
-          })
-        : input
-    assert.deepEqual(seqsOf(body), desktopExpected, `seqs for ${JSON.stringify(input)}`)
-    assert.equal(joinedOf(body), body, `text unchanged for ${JSON.stringify(input)}`)
-  }
-})
 
 test('rendered Board post and Replay caption produce the exact same [data-seq-ref] set and leave non-citations unchanged', async () => {
   const nonCitations = [

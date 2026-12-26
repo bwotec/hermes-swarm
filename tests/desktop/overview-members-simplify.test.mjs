@@ -28,6 +28,7 @@ import {
   setup,
   textOf,
   type,
+  readMarkKey, showRetired,
 } from './harness.mjs'
 
 const { READ_MARK_DELAY_MS } = await import(pathToFileURL(PLUGIN_PATH).href)
@@ -411,10 +412,10 @@ test('1. keyboard focus returns to the same Transcript button across transcript 
     await click(button(pane, /Ship/))
     await env.tick()
     await click(button(pane, 'Graph'))
-    await click(req(pane, '[data-graph-view="mentions"]'))
+    await showRetired(pane)
 
-    // Jump to retired @old-1 from Mentions -> Members auto-expands Retired and focuses @old-1 control.
-    await click(req(pane, '[data-mentions-node="old-1"]'))
+    // Jump to retired @old-1 from the Colony -> Members auto-expands Retired and focuses @old-1 control.
+    await click(req(pane, '[data-colony-ant="old-1"]'))
     assert.deepEqual(
       {
         member: focusInfo().member,
@@ -588,7 +589,9 @@ test('2. TeamSection keeps one ResizeObserver across re-renders and worker-count
     )
 
     // The single observer still responds to container resizes and toggles +N cleanly.
-    await ro.fireWidth(180)
+    env.backend.setMembers('sw1', [lead, ...makeWorkers(4)])
+    await env.tick()
+    await ro.fireWidth(120)
     assert.deepEqual(
       {
         moreText: textOf(pane.querySelector('[data-team-more]')),
@@ -605,8 +608,8 @@ test('2. TeamSection keeps one ResizeObserver across re-renders and worker-count
         workerTiles: pane.querySelectorAll('[data-team-tile]').length - 1,
         ...ro.counts(),
       },
-      { moreAbsent: true, workerTiles: 3, created: 1, disconnected: 0, live: 1 },
-      'wide resize restores all 3 worker tiles via the same observer',
+      { moreAbsent: true, workerTiles: 4, created: 1, disconnected: 0, live: 1 },
+      'wide resize restores all 4 worker tiles via the same observer',
     )
   })
 
@@ -659,7 +662,7 @@ test('2. TeamSection keeps one ResizeObserver across re-renders and worker-count
 // -- 3. focusMember store updates and batched reveal ----------------------------------------------
 
 test('3. focusMember store updates and batched reveal in MembersTab', async (t) => {
-  await t.test('Graph Mentions and Colony clicks batch tab+focusMember into one trigger store update and MembersTab emits one clear store update across active, retired, and unknown targets', async () => {
+  await t.test('Colony clicks batch tab+focusMember into one trigger store update and MembersTab emits one clear store update across active, retired, and unknown targets; Mentions clicks set no focusMember', async () => {
     const members = [
       member('coordinator', { role: 'coordinator', status: 'working' }),
       member('impl-1', { run_state: 'running', status: 'working' }),
@@ -688,27 +691,26 @@ test('3. focusMember store updates and batched reveal in MembersTab', async (t) 
 
     // Mentions -> active worker @impl-1.
     await click(button(pane, 'Graph'))
+    await showRetired(pane)
     await click(req(pane, '[data-graph-view="mentions"]'))
     updates.length = 0
     await click(req(pane, '[data-mentions-node="impl-1"]'))
     assert.deepEqual(
-      { updates: [...updates], focused: focusInfo().member, control: focusInfo().control },
+      { updates: [...updates], transcript: !absent(pane, '[data-transcript="impl-1"]') },
       {
         updates: [
-          { tab: 'members', focusMember: 'impl-1' },
+          { tab: 'members', focusMember: null },
           { tab: 'members', focusMember: null },
         ],
-        focused: 'impl-1',
-        control: 'status',
+        transcript: true,
       },
-      'Mentions click on active worker produces 1 trigger update and 1 clear update',
+      'Mentions click on active worker produces 1 update for the tab and 1 for the transcript',
     )
 
-    // Mentions -> collapsed retired worker @old-1.
+    // Colony ant -> collapsed retired worker @old-1.
     await click(button(pane, 'Graph'))
-    await click(req(pane, '[data-graph-view="mentions"]'))
     updates.length = 0
-    await click(req(pane, '[data-mentions-node="old-1"]'))
+    await click(req(pane, '[data-colony-ant="old-1"]'))
     assert.deepEqual(
       { updates: [...updates], focused: focusInfo().member, control: focusInfo().control },
       {
@@ -719,13 +721,13 @@ test('3. focusMember store updates and batched reveal in MembersTab', async (t) 
         focused: 'old-1',
         control: 'status',
       },
-      'Mentions click on collapsed retired worker produces 1 trigger update and 1 clear update',
+      'Colony click on a collapsed retired worker produces 1 trigger update and 1 clear update',
     )
 
     // Colony card -> @impl-1.
     await click(button(pane, 'Graph'))
-    await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
-    const card = req(pane, '[data-colony-card="thread-0"]')
+    await click(req(pane, '[data-colony-cell-btn="job:Worker"]'))
+    const card = req(pane, '[data-colony-card="job:Worker"]')
     const cardMemberBtn = [...card.querySelectorAll('button')].find((b) => textOf(b).includes('@impl-1'))
     assert.equal(cardMemberBtn !== undefined, true, 'Colony card renders @impl-1 button')
     updates.length = 0
@@ -873,7 +875,7 @@ test('4. Step 8 parity: openMemberPost removed while SeqLink, ProgressRing, Task
       ],
     }
     const { env, pane } = await openOverview({ members, plan, posts })
-    env.ctx.storage.set('readMark.sw1', 1)
+    env.ctx.storage.set(readMarkKey(), 1)
 
     // Non-positive seq on preview omits the #seq button while keeping the preview text.
     const runningRows = [...pane.querySelectorAll('[data-running-row]')]
@@ -889,7 +891,7 @@ test('4. Step 8 parity: openMemberPost removed while SeqLink, ProgressRing, Task
           tab: pane.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('data-tab') ?? null,
           focusedAttr: pane.querySelector(`[data-seq="${seq}"]`)?.getAttribute('data-focused') ?? null,
           activeSeq: expectFocus ? (document.activeElement?.getAttribute('data-seq') ?? null) : String(seq),
-          mark: env.ctx.storage.get('readMark.sw1', null),
+          mark: env.ctx.storage.get(readMarkKey(), null),
         },
         { tab: 'board', focusedAttr: 'true', activeSeq: String(seq), mark: 1 },
         `${fromTab} #${seq}: opens Board focused on #${seq} and holds readMark at 1`,

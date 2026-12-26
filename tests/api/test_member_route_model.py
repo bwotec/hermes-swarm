@@ -429,7 +429,8 @@ class TestMemberRouteAndModelApi(_ApiCase):
 
         unchanged = self.get_ok(f"/swarms/{sid}", rev=str(full["rev"]), since=str(full["head_seq"]))
         self.assertEqual(
-            set(unchanged), {"id", "rev", "unchanged", "overview", "stall", "stall_episode", "lead_ended"}
+            set(unchanged),
+            {"id", "rev", "unchanged", "overview", "stall", "stall_episode", "lead_ended", "open_decisions"},
         )
 
         raw = self.get_ok(f"/swarms/{sid}/raw")
@@ -445,7 +446,7 @@ class TestMemberRouteAndModelApi(_ApiCase):
             for derived in ("route_settled", "model", "provider", "reasoning_effort"):
                 self.assertNotIn(derived, run)
 
-        self.assertEqual(self.get_ok("/health")["db"]["user_version"], 3)
+        self.assertEqual(self.get_ok("/health")["db"]["user_version"], 10)
 
     def test_review_r1_three_cases_record_actual_model_provider_and_effort_from_first_pre_api_request(
         self,
@@ -723,7 +724,7 @@ class TestMemberRouteAndModelApi(_ApiCase):
                     child_session_id=cs,
                     subagent_id=sa,
                     model=expected[0],
-                    provider=expected[1],
+                    provider=expected[1] or "",  # Hermes sends an empty text for no provider
                     effort=expected[2],
                 )
                 ctx.fire(

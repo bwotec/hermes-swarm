@@ -1,7 +1,8 @@
-// Board scope matching: boardScopeMatches and DOM scope bar, non-stacking scopes, i18n, and Clear.
+// Board scope matching: boardScopeSplit and DOM scope bar, one choice per list, i18n, and Clear filters.
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { PLUGIN_PATH, absent, button, cleanup, click, member, openPane, select, settle, setup, textOf, type } from './harness.mjs'
+import { PLUGIN_PATH, absent, button, cleanup, click, member, openPane, setup, textOf, type } from './harness.mjs'
+import { openScopeList, setMemberScope } from './board-scope.mjs'
 
 afterEach(cleanup)
 
@@ -43,39 +44,39 @@ async function openBoard(language = 'en') {
 
 async function applyScope(pane, scope) {
   if (scope.kind === 'broadcast' || scope.kind === 'unaddressed') {
+    await openScopeList(pane, 'either')
     await click(el(pane, `[data-board-category="${scope.kind}"]`))
     return
   }
-  const chip = el(pane, `[data-member-chip="${scope.member}"]`)
-  if (chip.getAttribute('aria-pressed') !== 'true') await click(chip)
-  const kindSelect = el(pane, 'select[data-board-scope-kind]')
-  if (kindSelect.value !== scope.kind) {
-    await select(kindSelect, scope.kind)
-    await settle()
-  }
+  await setMemberScope(pane, scope.member, scope.kind)
 }
 
-test('boardScopeMatches matches all 5 scopes using stored fields only', () => {
-  assert.equal(typeof plugin.boardScopeMatches, 'function', 'boardScopeMatches must be exported')
-  assert.deepEqual(FIXTURE.filter((m) => plugin.boardScopeMatches(m, null)).map((m) => m.seq), [1, 2, 3, 4, 5, 6])
+const ANYONE = { either: null, to: null, muted: [], from: null }
+/** Each single choice in the type that holds From, To and the mutes. */
+const asScope = ({ kind, member: name }) => (name ? { ...ANYONE, [kind]: name } : { ...ANYONE, to: `*${kind}` })
+
+test('boardScopeSplit matches all 5 single choices using stored fields only', () => {
+  assert.equal(typeof plugin.boardScopeSplit, 'function', 'boardScopeSplit must be exported')
+  assert.deepEqual(plugin.boardScopeSplit(FIXTURE, ANYONE).shown.map((m) => m.seq), [1, 2, 3, 4, 5, 6])
   for (const row of SCOPE_TABLE) {
-    const matched = FIXTURE.filter((m) => plugin.boardScopeMatches(m, row.scope)).map((m) => m.seq)
-    assert.deepEqual(matched, row.seqs, JSON.stringify(row.scope))
+    const { shown, hidden } = plugin.boardScopeSplit(FIXTURE, asScope(row.scope))
+    assert.deepEqual([shown.map((m) => m.seq), hidden], [row.seqs, 0], JSON.stringify(row.scope))
   }
 })
 
 for (const [language, kindAria, filtersAria, clearText, searchOne, searchMany] of [
-  ['en', 'Scope', 'Filters', 'Clear', '1 matching post', '2 matching posts'],
-  ['pt-BR', 'Escopo', 'Filtros', 'Limpar', '1 post encontrado', '2 posts encontrados'],
+  ['en', 'Scope', 'Filters', 'Clear filters', '1 matching post', '2 matching posts'],
+  ['pt-BR', 'Escopo', 'Filtros', 'Limpar filtros', '1 post encontrado', '2 posts encontrados'],
 ]) {
   test(`${language}: DOM scopes, labels, counts (including .one), search-only bar, and Clear focus`, async () => {
     const { pane } = await openBoard(language)
     assert.equal(absent(pane, '[data-board-scope-bar]'), true, 'scope bar hidden initially')
-    assert.equal(absent(pane, 'select[data-board-scope-kind]'), true, 'scope kind hidden without Member scope')
+    const lists = el(pane, '[data-board-list]').closest('[role="group"]')
+    assert.deepEqual([lists.getAttribute('role'), lists.getAttribute('aria-label')], ['group', kindAria])
 
     for (const row of SCOPE_TABLE) {
       await applyScope(pane, row.scope)
-      assert.deepEqual(shownSeqs(pane), row.seqs, `${language} ${JSON.stringify(row.scope)}`)
+      assert.deepEqual(shownSeqs(pane), [...row.seqs].reverse(), `${language} ${JSON.stringify(row.scope)}`)
       const bar = el(pane, '[data-board-scope-bar]')
       const count = el(bar, '[data-board-scope-count]')
       assert.equal(el(pane, '[data-board-feed]').contains(bar), false, 'scope bar outside feed')
@@ -87,9 +88,6 @@ for (const [language, kindAria, filtersAria, clearText, searchOne, searchMany] o
       assert.equal(count.getAttribute('aria-live'), null)
       assert.equal(textOf(count), row[language][1])
       assert.equal(textOf(el(bar, 'button[data-board-scope-clear]')), clearText)
-      const isMember = Boolean(row.scope.member)
-      assert.equal(absent(pane, 'select[data-board-scope-kind]'), !isMember)
-      if (isMember) assert.equal(el(pane, 'select[data-board-scope-kind]').getAttribute('aria-label'), kindAria)
     }
 
     // Clear with scope + search active empties both and returns focus to [data-board-filter-toggle].
@@ -98,7 +96,7 @@ for (const [language, kindAria, filtersAria, clearText, searchOne, searchMany] o
     await click(el(pane, 'button[data-board-scope-clear]'))
     assert.equal(absent(pane, '[data-board-scope-bar]'), true)
     assert.equal(el(pane, '[data-board-search]').value, '')
-    assert.deepEqual(shownSeqs(pane), [1, 2, 3, 4, 5, 6])
+    assert.deepEqual(shownSeqs(pane), [6, 5, 4, 3, 2, 1])
     assert.equal(document.activeElement === el(pane, '[data-board-filter-toggle]'), true)
 
     // Search alone omits scope label, uses Filters aria-label, and singular/plural search counts.
@@ -108,35 +106,33 @@ for (const [language, kindAria, filtersAria, clearText, searchOne, searchMany] o
     assert.equal(el(pane, '[data-board-scope-bar]').getAttribute('aria-label'), filtersAria)
     assert.equal(textOf(el(pane, '[data-board-scope-count]')), searchOne)
     await type(el(pane, '[data-board-search]'), '@all')
-    assert.deepEqual(shownSeqs(pane), [2, 3])
+    assert.deepEqual(shownSeqs(pane), [3, 2])
     assert.equal(textOf(el(pane, '[data-board-scope-count]')), searchMany)
   })
 }
 
-test('pressing a second chip or a category replaces the active scope without stacking', async () => {
+test('pressing a second chip of a list replaces its choice, and a category in "From or to" replaces every choice', async () => {
   const { pane } = await openBoard('en')
+  await openScopeList(pane, 'from')
   await click(el(pane, '[data-member-chip="impl-1"]'))
-  await select(el(pane, 'select[data-board-scope-kind]'), 'from')
-  await settle()
-  assert.deepEqual(shownSeqs(pane), [3, 4])
+  assert.deepEqual(shownSeqs(pane), [4, 3])
 
   await click(el(pane, '[data-member-chip="verifier"]'))
   assert.equal(el(pane, '[data-member-chip="impl-1"]').getAttribute('aria-pressed'), 'false')
   assert.equal(el(pane, '[data-member-chip="verifier"]').getAttribute('aria-pressed'), 'true')
   assert.deepEqual(shownSeqs(pane), [5])
 
+  await openScopeList(pane, 'either')
   await click(el(pane, '[data-board-category="broadcast"]'))
-  assert.equal(el(pane, '[data-member-chip="verifier"]').getAttribute('aria-pressed'), 'false')
   assert.equal(el(pane, '[data-board-category="broadcast"]').getAttribute('aria-pressed'), 'true')
-  assert.equal(absent(pane, 'select[data-board-scope-kind]'), true)
   assert.deepEqual(shownSeqs(pane), [3])
 
   await click(el(pane, '[data-board-category="unaddressed"]'))
   assert.equal(el(pane, '[data-board-category="broadcast"]').getAttribute('aria-pressed'), 'false')
   assert.equal(el(pane, '[data-board-category="unaddressed"]').getAttribute('aria-pressed'), 'true')
-  assert.deepEqual(shownSeqs(pane), [1, 6])
+  assert.deepEqual(shownSeqs(pane), [6, 1])
 
   await click(el(pane, '[data-board-category="unaddressed"]'))
   assert.equal(absent(pane, '[data-board-scope-bar]'), true)
-  assert.deepEqual(shownSeqs(pane), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(shownSeqs(pane), [6, 5, 4, 3, 2, 1])
 })

@@ -3,9 +3,9 @@
 // and held-visit reset across all detail.error paths.
 // Never pass a DOM node as actual or expected in any assertion.
 import assert from 'node:assert/strict'
-import { afterEach, test } from 'node:test'
+import { afterEach, describe, test } from 'node:test'
 
-import { absent, act, button, click, fakeBackend, member, settle, textOf, type } from './harness.mjs'
+import { absent, act, button, click, fakeBackend, member, readMarkKey, settle, textOf, type } from './harness.mjs'
 import {
   READ_MARK_DELAY_MS,
   assertLanded,
@@ -33,7 +33,7 @@ const ROSTER = [
 const SHORT_POSTS = makePosts(12, (s) => (s === 12 ? { author: 'coordinator', text: 'see #2' } : null))
 
 const controllerOf = (env) => env.contribution('statusBar.right').render().props.value
-const markOf = (env, id = 'sw1') => env.ctx.storage.get(`readMark.${id}`, null)
+const markOf = (env, id = 'sw1') => env.ctx.storage.get(readMarkKey(id), null)
 const maxTop = (pane) => {
   const feed = req(pane, '[data-board-feed]')
   return Math.max(0, feed.scrollHeight - feed.clientHeight)
@@ -56,7 +56,7 @@ async function switchToSwarmBoard(env, pane, swarmId) {
 
 async function openHeldBoard() {
   const { env, pane } = await openBoard({ members: ROSTER, posts: SHORT_POSTS }, { layout: LAYOUT })
-  env.ctx.storage.set('readMark.sw1', 1)
+  env.ctx.storage.set(readMarkKey(), 1)
   await click(req(pane, '[data-seq="12"] [data-seq-ref="2"]'))
   await env.advance(2 * READ_MARK_DELAY_MS)
   assert.deepEqual(
@@ -81,13 +81,13 @@ async function assertRecoveredWithoutGhostHold(env, pane, label) {
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atBottom: req(pane, '[data-board-feed]').scrollTop === 0,
       latestAbsent: absent(pane, '[data-jump-latest]'),
       noticePresent: jumpNotice(pane).present,
       mark: markOf(env),
     },
     { atBottom: true, latestAbsent: true, noticePresent: false, mark: 12 },
-    `${label}: recovered Board opens at bottom with no ghost hold and advances mark to 12`,
+    `${label}: recovered Board opens at the newest edge with no ghost hold and advances mark to 12`,
   )
 
   env.backend.addPost('sw1', { author: 'impl-1', text: 'arrival 13' })
@@ -95,7 +95,7 @@ async function assertRecoveredWithoutGhostHold(env, pane, label) {
   await env.advance(READ_MARK_DELAY_MS)
   assert.deepEqual(
     {
-      atBottom: req(pane, '[data-board-feed]').scrollTop === maxTop(pane),
+      atBottom: req(pane, '[data-board-feed]').scrollTop === 0,
       latestAbsent: absent(pane, '[data-jump-latest]'),
       mark: markOf(env),
     },
@@ -106,8 +106,8 @@ async function assertRecoveredWithoutGhostHold(env, pane, label) {
 
 // -- 1. Stale page responses after Swarm and profile switches ---------------------------------
 
-test('1. stale page responses after Swarm or profile switches land nowhere and do not block new loads', async (t) => {
-  await t.test('Swarm switch: in-flight Load earlier from Alpha does not block Beta Load earlier and lands nowhere when released late', async () => {
+describe('1. stale page responses after Swarm or profile switches land nowhere and do not block new loads', () => {
+  test('Swarm switch: in-flight Load earlier from Alpha does not block Beta Load earlier and lands nowhere when released late', async () => {
     try {
       const swarms = [
         {
@@ -188,7 +188,7 @@ test('1. stale page responses after Swarm or profile switches land nowhere and d
     }
   })
 
-  await t.test('Swarm switch: in-flight Load earlier from Alpha does not stall Beta #seq jump and lands nowhere when released late', async () => {
+  test('Swarm switch: in-flight Load earlier from Alpha does not stall Beta #seq jump and lands nowhere when released late', async () => {
     try {
       const swarms = [
         {
@@ -247,7 +247,7 @@ test('1. stale page responses after Swarm or profile switches land nowhere and d
     }
   })
 
-  await t.test('Swarm switch: stale #seq jump page and stale same-Swarm re-entry page land nowhere and allow subsequent loads', async () => {
+  test('Swarm switch: stale #seq jump page and stale same-Swarm re-entry page land nowhere and allow subsequent loads', async () => {
     try {
       const swarms = [
         {
@@ -327,7 +327,7 @@ test('1. stale page responses after Swarm or profile switches land nowhere and d
     }
   })
 
-  await t.test('profile switch: in-flight Load earlier from default does not block work Load earlier and lands nowhere when released late', async () => {
+  test('profile switch: in-flight Load earlier from default does not block work Load earlier and lands nowhere when released late', async () => {
     try {
       const defaultPosts = taggedPosts(250, 'default', (s) =>
         s === 10 ? { author: 'impl-1', text: 'DEFAULT-PROFILE-SECRET' } : null,
@@ -408,7 +408,7 @@ test('1. stale page responses after Swarm or profile switches land nowhere and d
     }
   })
 
-  await t.test('profile switch: stale #seq jump page from default lands nowhere on work (same Swarm id) and allows subsequent loads', async () => {
+  test('profile switch: stale #seq jump page from default lands nowhere on work (same Swarm id) and allows subsequent loads', async () => {
     try {
       const defaultPosts = taggedPosts(250, 'default', (s) =>
         s === 250
@@ -471,8 +471,8 @@ test('1. stale page responses after Swarm or profile switches land nowhere and d
 
 // -- 2. Single-flight coalescing across #seq jump, Load earlier, and loadFullHistory ----------
 
-test('2. concurrent #seq jump, Load earlier, and full-history requests coalesce into one single-flight page fetch', async (t) => {
-  await t.test('#seq jump during in-flight Load earlier (target in first page #150) sends one before_seq=201 fetch and lands', async () => {
+describe('2. concurrent #seq jump, Load earlier, and full-history requests coalesce into one single-flight page fetch', () => {
+  test('#seq jump during in-flight Load earlier (target in first page #150) sends one before_seq=201 fetch and lands', async () => {
     try {
       const posts = makePosts(400, (s) => (s === 400 ? { author: 'coordinator', text: 'see #150' } : null))
       const { env, pane } = await openBoard({ members: ROSTER, posts })
@@ -499,7 +499,7 @@ test('2. concurrent #seq jump, Load earlier, and full-history requests coalesce 
     }
   })
 
-  await t.test('#seq jump during in-flight Load earlier (target on second page #50) coalesces before_seq=201 then fetches before_seq=101 once', async () => {
+  test('#seq jump during in-flight Load earlier (target on second page #50) coalesces before_seq=201 then fetches before_seq=101 once', async () => {
     try {
       const posts = makePosts(400, (s) => (s === 400 ? { author: 'coordinator', text: 'see #50' } : null))
       const { env, pane } = await openBoard({ members: ROSTER, posts })
@@ -531,7 +531,7 @@ test('2. concurrent #seq jump, Load earlier, and full-history requests coalesce 
     }
   })
 
-  await t.test('Load earlier during in-flight #seq jump coalesces onto the single in-flight before_seq=201 fetch', async () => {
+  test('Load earlier during in-flight #seq jump coalesces onto the single in-flight before_seq=201 fetch', async () => {
     try {
       const posts = makePosts(400, (s) => (s === 400 ? { author: 'coordinator', text: 'see #150' } : null))
       const { env, pane } = await openBoard({ members: ROSTER, posts })
@@ -562,7 +562,7 @@ test('2. concurrent #seq jump, Load earlier, and full-history requests coalesce 
           seqs: [201],
           ranges: [[101, 400]],
           earlierState: 'idle',
-          firstShown: 101,
+          firstShown: 300,
           targetFocused: null,
         },
         'single coalesced page populates Load earlier without focusing the cancelled jump target',
@@ -572,7 +572,7 @@ test('2. concurrent #seq jump, Load earlier, and full-history requests coalesce 
     }
   })
 
-  await t.test('Board search (loadFullHistory) during in-flight Load earlier coalesces onto the single in-flight before_seq=151 fetch', async () => {
+  test('Board search (loadFullHistory) during in-flight Load earlier coalesces onto the single in-flight before_seq=151 fetch', async () => {
     try {
       const posts = makePosts(350, (s) => (s === 12 ? { author: 'verifier', text: 'ancient-needle' } : null))
       const { env, pane } = await openBoard({ members: ROSTER, posts })
@@ -621,8 +621,8 @@ test('2. concurrent #seq jump, Load earlier, and full-history requests coalesce 
 
 // -- 3. Unchanged polls do not rebuild store.get().history ------------------------------------
 
-test('3. unchanged polls (unchanged: true) do not rebuild store.get().history, while newer posts still update it', async (t) => {
-  await t.test('unchanged polls keep history, history.messages, and history.ranges identity intact, even when stall updates', async () => {
+describe('3. unchanged polls (unchanged: true) do not rebuild store.get().history, while newer posts still update it', () => {
+  test('unchanged polls keep history, history.messages, and history.ranges identity intact, even when stall updates', async () => {
     try {
       const { env, pane } = await openBoard({ members: ROSTER, posts: makePosts(250) })
       const app = controllerOf(env)
@@ -686,7 +686,7 @@ test('3. unchanged polls (unchanged: true) do not rebuild store.get().history, w
     }
   })
 
-  await t.test('a newer post on a changed poll updates history normally, and the next unchanged poll stops churning again', async () => {
+  test('a newer post on a changed poll updates history normally, and the next unchanged poll stops churning again', async () => {
     try {
       const { env, pane } = await openBoard({ members: ROSTER, posts: makePosts(250) })
       const app = controllerOf(env)
@@ -720,7 +720,7 @@ test('3. unchanged polls (unchanged: true) do not rebuild store.get().history, w
           lastSeq: m1?.at(-1)?.seq ?? null,
           lastText: m1?.at(-1)?.text ?? null,
           ranges: h1?.ranges ?? null,
-          domTailSeq: shownSeqs(pane).at(-1) ?? null,
+          domNewestSeq: shownSeqs(pane)[0] ?? null,
         },
         {
           historyChanged: true,
@@ -729,7 +729,7 @@ test('3. unchanged polls (unchanged: true) do not rebuild store.get().history, w
           lastSeq: 251,
           lastText: 'fresh post 251',
           ranges: [[51, 251]],
-          domTailSeq: 251,
+          domNewestSeq: 251,
         },
         'delta poll with a newer message updates history and the Board DOM normally',
       )
@@ -751,40 +751,47 @@ test('3. unchanged polls (unchanged: true) do not rebuild store.get().history, w
 
 // -- 4. Held-visit reset on detail.error paths --------------------------------------------------
 
-test('4. detail.error paths (failPoll transient, failPoll refusal, tick list refusal, loadRaw failSelected) clear an active held visit before recovery', async (t) => {
-  await t.test('failPoll transient (TimeoutError on detail poll) clears held visit so recovery leaves no ghost hold', async () => {
+describe('4. detail.error paths (failPoll refusal, tick list refusal, loadRaw refusal) clear an active held visit before recovery, a transient failure keeps it', () => {
+  test('failPoll transient (TimeoutError on detail poll) keeps the held visit through the failure and the recovery', async () => {
     try {
       const { env, pane } = await openHeldBoard()
       const origHandle = env.backend.handle.bind(env.backend)
-      let failOnce = true
+      let isDown = true // for a whole poll: after a failed read the Swarm is asked for once more
       env.backend.handle = (p, opts) => {
-        if (failOnce && /^\/swarms\/sw1(?:\?|$)/.test(p)) {
-          failOnce = false
+        if (isDown && /^\/swarms\/sw1(?:\?|$)/.test(p)) {
           throw Object.assign(new Error('Timed out connecting to Hermes backend'), { name: 'TimeoutError' })
         }
         return origHandle(p, opts)
       }
       onTeardown(() => { env.backend.handle = origHandle })
 
-      await env.tick()
-      assert.deepEqual(
-        {
-          feedAbsent: absent(pane, '[data-board-feed]'),
-          alertPresent: !absent(pane, '[role="alert"]'),
-          retrying: /Retrying\./.test(textOf(pane.querySelector('[role="alert"]'))),
-          mark: markOf(env),
-        },
-        { feedAbsent: true, alertPresent: true, retrying: true, mark: 1 },
-        'failPoll transient unmounts BoardTab to retry alert',
-      )
+      const held = () => ({
+        feedAbsent: absent(pane, '[data-board-feed]'),
+        alertPresent: !absent(pane, '[role="alert"]'),
+        latestAbsent: absent(pane, '[data-jump-latest]'),
+        mark: markOf(env),
+      })
+      const kept = { feedAbsent: false, alertPresent: false, latestAbsent: false, mark: 1 }
 
-      await assertRecoveredWithoutGhostHold(env, pane, 'failPoll transient')
+      await env.tick()
+      assert.equal(absent(pane, '[data-stale-notice]'), false, 'failPoll transient marks the Swarm as stale')
+      assert.deepEqual(held(), kept, 'failPoll transient keeps the Board where the jump left it')
+      isDown = false
+
+      await env.tick()
+      await env.advance(2 * READ_MARK_DELAY_MS)
+      assert.equal(absent(pane, '[data-stale-notice]'), true, 'the next good poll removes the notice')
+      assert.deepEqual(held(), kept, 'recovery keeps the held visit and the read mark')
+
+      await click(req(pane, '[data-jump-latest]'))
+      await env.advance(READ_MARK_DELAY_MS)
+      assert.equal(markOf(env), 12, 'the reader ends the visit, and only then the mark goes on')
     } finally {
       await teardown()
     }
   })
 
-  await t.test('failPoll non-transient (403 refusal on detail poll) clears held visit so recovery leaves no ghost hold', async () => {
+  test('failPoll non-transient (403 refusal on detail poll) clears held visit so recovery leaves no ghost hold', async () => {
     try {
       const { env, pane } = await openHeldBoard()
       const origHandle = env.backend.handle.bind(env.backend)
@@ -816,7 +823,7 @@ test('4. detail.error paths (failPoll transient, failPoll refusal, tick list ref
     }
   })
 
-  await t.test('tick list failure (403 refusal on /swarms) clears held visit so recovery leaves no ghost hold', async () => {
+  test('tick list failure (403 refusal on /swarms) clears held visit so recovery leaves no ghost hold', async () => {
     try {
       const { env, pane } = await openHeldBoard()
       const origHandle = env.backend.handle.bind(env.backend)
@@ -848,7 +855,7 @@ test('4. detail.error paths (failPoll transient, failPoll refusal, tick list ref
     }
   })
 
-  await t.test('loadRaw failure (in-flight /raw 503 via failSelected) clears held visit so recovery leaves no ghost hold', async () => {
+  test('loadRaw refusal (in-flight /raw 403) clears held visit so recovery leaves no ghost hold', async () => {
     try {
       const { env, pane } = await openBoard({ members: ROSTER, posts: SHORT_POSTS }, { layout: LAYOUT })
       const origHandle = env.backend.handle.bind(env.backend)
@@ -868,7 +875,7 @@ test('4. detail.error paths (failPoll transient, failPoll refusal, tick list ref
       assert.equal(typeof rejectRaw, 'function', 'Raw tab triggered in-flight /swarms/sw1/raw request')
 
       await click(req(pane, '[data-tab="board"]'))
-      env.ctx.storage.set('readMark.sw1', 1)
+      env.ctx.storage.set(readMarkKey(), 1)
       await click(req(pane, '[data-seq="12"] [data-seq-ref="2"]'))
       await env.advance(2 * READ_MARK_DELAY_MS)
       assert.deepEqual(
@@ -879,7 +886,7 @@ test('4. detail.error paths (failPoll transient, failPoll refusal, tick list ref
 
       env.backend.handle = origHandle
       await act(async () => {
-        rejectRaw(httpErr(503, 'db_unavailable', 'down'))
+        rejectRaw(httpErr(403, 'forbidden', 'denied'))
       })
       await settle()
 
@@ -887,14 +894,14 @@ test('4. detail.error paths (failPoll transient, failPoll refusal, tick list ref
         {
           feedAbsent: absent(pane, '[data-board-feed]'),
           alertPresent: !absent(pane, '[role="alert"]'),
-          retrying: /Retrying\./.test(textOf(pane.querySelector('[role="alert"]'))),
+          refused: /refused access/i.test(textOf(pane.querySelector('[role="alert"]'))),
           mark: markOf(env),
         },
-        { feedAbsent: true, alertPresent: true, retrying: true, mark: 1 },
-        'in-flight loadRaw 503 via failSelected unmounts BoardTab to retry alert',
+        { feedAbsent: true, alertPresent: true, refused: true, mark: 1 },
+        'in-flight loadRaw 403 unmounts BoardTab to refused alert',
       )
 
-      await assertRecoveredWithoutGhostHold(env, pane, 'loadRaw 503 failSelected')
+      await assertRecoveredWithoutGhostHold(env, pane, 'loadRaw 403')
     } finally {
       await teardown()
     }

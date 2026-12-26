@@ -56,7 +56,7 @@ function assertFocusInFeed(feed, context) {
 test('arrival sliding past focused post #2 keeps focus inside [data-board-feed]', async () => {
   const posts = makePosts(201, (seq) => (seq === 2 ? { author: 'impl-1', text: 'see #10' } : null))
   const { env, pane, feed } = await openBoard(posts)
-  assert.equal(shownSeqs(pane)[0], 2)
+  assert.equal(shownSeqs(pane)[0], 201)
 
   const post2 = el(pane, '[data-seq="2"]')
   post2.focus()
@@ -71,7 +71,7 @@ test('arrival sliding past focused post #2 keeps focus inside [data-board-feed]'
 test('arrival sliding past a focused chip inside post #2 keeps focus inside [data-board-feed]', async () => {
   const posts = makePosts(201, (seq) => (seq === 2 ? { author: 'impl-1', text: 'see #10' } : null))
   const { env, pane, feed } = await openBoard(posts)
-  assert.equal(shownSeqs(pane)[0], 2)
+  assert.equal(shownSeqs(pane)[0], 201)
 
   const chip = button(el(pane, '[data-seq="2"]'), '#10')
   chip.focus()
@@ -91,7 +91,7 @@ test('on 400 loaded posts, jumping to #143 and scrolling until #143 leaves keeps
   const search = el(pane, '[data-board-search]')
   await type(search, 'see #143')
   await type(search, '')
-  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [201, 400])
+  assert.deepEqual([shownSeqs(pane)[0], shownSeqs(pane).at(-1)], [400, 201])
 
   const jumpBtn = button(el(pane, '[data-seq="400"]'), '#143')
   jumpBtn.focus()
@@ -100,7 +100,7 @@ test('on 400 loaded posts, jumping to #143 and scrolling until #143 leaves keeps
   assert.equal(el(pane, '[data-seq="143"]').contains(document.activeElement), true, 'precondition: focus moved to #143')
 
   for (let i = 0; i < 5 && !absent(pane, '[data-seq="143"]'); i += 1) {
-    await scrollFeed(pane, feed.scrollHeight - feed.clientHeight)
+    await scrollFeed(pane, 0)
   }
   assert.equal(absent(pane, '[data-seq="143"]'), true, 'scrolling to end slid window past #143')
   assertFocusInFeed(feed, '#143 evicted by scrolling forward')

@@ -481,9 +481,10 @@ test('pt-BR: "aguardando", "encerrado" (revealing collapsed Retired), standard p
     await type(input, 'ainda não registrada')
     assert.deepEqual(visibleRows(pane), ['delta'])
 
-    // Stale planned route does not match when unknown history is shown.
+    // A stale planned route is not shown as the route when unknown history is shown; the head
+    // still shows it as the job label (#460 precedence), so the search finds the row by its job.
     await type(input, 'plano-obsoleto')
-    assert.deepEqual(visibleRows(pane), [])
+    assert.deepEqual(visibleRows(pane), ['delta'])
 
     // "Rota: " matches sent/unknown workers (active, standingBy, revealed retired), not planned "Rota prevista:" or Lead.
     await type(input, 'Rota: ')
@@ -952,10 +953,17 @@ test('route (en): full sent, planned, default, and not-recorded route labels mat
     await type(input, 'route:')
     assert.deepEqual(visibleRows(pane), ['sent-named', 'sent-def', 'hist-unk', 'plan-named', 'plan-def'])
 
-    // Unselected variants, stale planned routes, and Lead options must not match.
-    for (const miss of ['stale-planned-only', 'planned-ignored', 'lead-stale-opt', "Lead's model", 'subagent model']) {
+    // Unselected variants and Lead options must not match. A stale planned route is not the route
+    // shown, but the head shows it as the job label (#460 precedence), so it finds that row.
+    for (const [miss, want] of [
+      ['stale-planned-only', ['hist-unk']],
+      ['planned-ignored', []],
+      ['lead-stale-opt', []],
+      ["Lead's model", []],
+      ['subagent model', []],
+    ]) {
       await type(input, miss)
-      assert.deepEqual(visibleRows(pane), [], `${JSON.stringify(miss)} must not match`)
+      assert.deepEqual(visibleRows(pane), want, `${JSON.stringify(miss)} must not match`)
     }
   })
 })
@@ -1327,7 +1335,7 @@ test('metadata negative controls: hidden model tooltip metadata, older/configure
 
   await withMembers({ language: 'en', health, swarm: { members, runs } }, async ({ pane }) => {
     assert.equal(modelText(pane, 'amber'), 'example/model-deep-2')
-    assert.equal(modelTip(pane, 'amber'), 'example/model-deep-2 · Provider: acme-cloud-prov · Effort: xhigh-effort-hidden')
+    assert.equal(modelTip(pane, 'amber'), 'Hermes reported example/model-deep-2 · Provider: acme-cloud-prov · Effort: xhigh-effort-hidden')
 
     const input = searchInput(pane)
     assert.equal(input !== null, true)
@@ -1582,7 +1590,7 @@ test('zero extra network/SDK requests and no leaked live timers, observers, or l
 
     // 5. Clearing back to full roster.
     await type(input, '')
-    assert.deepEqual(visibleRows(pane), ['coordinator', 'amber', 'birch'])
+    assert.deepEqual(visibleRows(pane), ['coordinator', 'birch', 'amber'])
     assertNoExtraCalls('cleared query')
 
     // Live timers, observers, and listeners match pre-search baseline with zero leaks.

@@ -549,7 +549,7 @@ class TestDoctor(CliCase):
         for line in (
             "exists: yes",
             "journal_mode: wal",
-            "user_version: 3",
+            "user_version: 10",
             "Swarms: 1 active of 2",
             "delegation.independent_completions: true",
             "delegation.worktree_isolation: false",
@@ -558,6 +558,28 @@ class TestDoctor(CliCase):
         ):
             self.assertIn(line, [x.strip() for x in result.out.splitlines()])
         self.assertEqual(self.ctx.config, config_before)
+
+    def test_text_says_whether_a_blocked_post_wakes_the_lead(self) -> None:
+        name = "  plugins.entries.swarm-board.allow_gateway_injection: "
+        off = "    a [blocked] post does not wake an idle Lead (docs/operations.md: Waking the Lead)"
+        on = "    a [blocked] post wakes an idle Lead, which costs one turn"
+
+        def said(value: object, **plugins: str) -> list[str]:
+            entry = {"allow_gateway_injection": value}
+            self.ctx.config["plugins"] = {**plugins, "entries": {"swarm-board": entry}}
+            lines = self.cli("doctor").out.splitlines()
+            at = next(i for i, line in enumerate(lines) if line.startswith(name))
+            return [lines[at].removeprefix(name), lines[at + 1]]
+
+        self.assertEqual(said(True), ["true", off], "this Hermes has no way to send")
+        host: Any = self.ctx
+        host.inject_message = lambda *_, **__: True
+        self.assertEqual(said(False), ["false", off])
+        self.assertEqual(said(True), ["true", on])
+        self.assertEqual(said("yes"), ["true", off], "Hermes takes only a real true")
+        self.assertEqual(said(True, isolation="host"), ["true", off], "it cannot know the chat")
+        host.sessions = object()
+        self.assertEqual(said(True, isolation="host"), ["true", on])
 
     def test_unreadable_config_reports_unknown_flags(self) -> None:
         self.ctx.config = cast(dict[str, Any], None)
@@ -1024,7 +1046,7 @@ class TestDoctor(CliCase):
                 doc_json = self.cli_json("doctor")
                 status = self.ctx.call_as_lead(
                     "swarm_admin",
-                    {"action": "status"},
+                    {"action": "status", "detail": "full"},
                     session_id="lead-agree",
                     conversation_id="conv-agree",
                 )
@@ -1145,14 +1167,14 @@ class TestDoctor(CliCase):
         result = self.cli("doctor")
         self.assertEqual(result.rc, 0, result)
         lines = result.out.splitlines()
-        self.assertIn("  user_version: 3", lines)
+        self.assertIn("  user_version: 10", lines)
         self.assertNotIn("  user_version: 1", lines)
 
         second_v1 = self.root / "plugin-data" / "swarm-board" / "swarm-v1-json.db"
         seed_active_v1(second_v1)
         self.assertEqual(SwarmDB(second_v1).inspect_health().user_version, 1)
         self.ctx.db_path = second_v1
-        self.assertEqual(self.cli_json("doctor")["db"]["user_version"], 3)
+        self.assertEqual(self.cli_json("doctor")["db"]["user_version"], 10)
 
     def _swarm_skill_lines(self, result: CliResult) -> list[str]:
         self.assertEqual((result.rc, result.err), (0, ""), result)
@@ -1976,9 +1998,12 @@ class TestTerminalSafety(CliCase):
 
 
 class TestSafety(CliCase):
-    def test_the_group_has_exactly_the_seven_subcommands(self) -> None:
+    def test_the_group_has_exactly_the_eight_subcommands(self) -> None:
         sub = next(a for a in self.parser()._actions if isinstance(a, argparse._SubParsersAction))
-        self.assertEqual(set(sub.choices), {"list", "show", "tail", "history", "doctor", "prune", "close"})
+        self.assertEqual(
+            set(sub.choices),
+            {"list", "show", "tail", "history", "doctor", "prune", "close", "unfinished"},
+        )
 
     def test_no_option_takes_a_secret_a_path_or_another_profile(self) -> None:
         sub = next(a for a in self.parser()._actions if isinstance(a, argparse._SubParsersAction))

@@ -11,6 +11,7 @@ const err = (msg, extra = {}) => Object.assign(new Error(msg), extra)
 const liveText = (pane) => textOf(pane.querySelector('[data-live-state]'))
 const liveAttr = (pane) => pane.querySelector('[data-live-state]')?.getAttribute('data-live-state') ?? null
 const alertText = (pane) => textOf(pane.querySelector('[role="alert"]'))
+const noticeText = (pane) => textOf(pane.querySelector('[data-stale-notice]'))
 const selectedTab = (pane) => pane.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('data-tab') ?? null
 const staleStrings = (t0, t1, lang) => [...new Set([t0, t1].map((t) => `${lang === 'pt-BR' ? 'Reconectando · última atualização ' : 'Reconnecting · last update '}${plugin.formatClock(t, lang)}`))]
 const swarmSpec = (id, title, worker, text, goal = 'Ship checkout') => ({ id, title, goal, members: [member('coordinator', { role: 'coordinator' }), member(worker, { last_post_seq: 1 }), member('rev-1')], posts: [{ author: worker, text }] })
@@ -74,9 +75,8 @@ const transientCases = [
   ['timeout', () => err('Timed out connecting to Hermes backend', { name: 'TimeoutError' }), UNREACHABLE],
 ]
 const tabCases = [['Overview', 'overview', /Ship checkout/], ['Board', 'board', /board-post-alpha/], ['Members', 'members', /impl-1/]]
-const ALPHA_CONTENT = /Ship checkout|board-post-alpha|impl-1/
 
-test('a transient failure of the Swarm read (list answering) shows the retry alert at once and recovers on the next good read', async () => {
+test('a transient failure of the Swarm read (list answering) keeps the tab with a stale notice at once and recovers on the next good read', async () => {
   const { env, pane } = await openSwarm([swarmSpec('sw1', 'Alpha', 'impl-1', 'board-post-alpha')], /Alpha/)
   for (const [tabLabel, tabId, needle] of tabCases) {
     for (const [label, failure, alert] of transientCases) {
@@ -85,9 +85,10 @@ test('a transient failure of the Swarm read (list answering) shows the retry ale
       assert.match(textOf(pane), needle)
       const restore = failDetail(env, '/swarms/sw1', failure())
       for (let i = 1; i <= 3; i += 1) {
-        await env.tick()
-        assert.doesNotMatch(textOf(pane), ALPHA_CONTENT, `${tabId} ${label}: no Swarm content on failure ${i}`)
-        assert.equal(alertText(pane), alert, `${tabId} ${label}: alert on failure ${i}`)
+        await env.advance(1500); await env.tick()
+        assert.match(textOf(pane), needle, `${tabId} ${label}: Swarm content stays on failure ${i}`)
+        assert.equal(noticeText(pane).endsWith(alert), true, `${tabId} ${label}: notice on failure ${i}`)
+        assert.equal(alertText(pane), '')
         assert.equal(selectedTab(pane), tabId)
         if (i < 3) assert.deepEqual([liveAttr(pane), liveText(pane)], ['live', 'Live'], `${tabId} ${label}: header on failure ${i}`)
       }
@@ -96,7 +97,7 @@ test('a transient failure of the Swarm read (list answering) shows the retry ale
       assert.equal(absent(pane, '[data-stale-note]'), true)
       restore(); await env.tick()
       assert.match(textOf(pane), needle, `${tabId} ${label}: back on the next good read`)
-      assert.equal(absent(pane, '[role="alert"]'), true)
+      assert.equal(noticeText(pane), '')
       assert.equal(selectedTab(pane), tabId)
       assert.deepEqual([liveAttr(pane), liveText(pane)], ['live', 'Live'])
     }
@@ -111,7 +112,7 @@ test('when every request fails transiently (the list first), Overview, Board, an
     const orig = env.backend.handle
     env.backend.handle = () => { throw err('503', { status: 503, body: { detail: { code: 'db_unavailable' } } }) }
     for (let i = 1; i <= 3; i += 1) {
-      await env.tick()
+      await env.advance(1500); await env.tick()
       assert.match(textOf(pane), needle, `${tabId} keeps content on failure ${i}`)
       assert.equal(absent(pane, '[role="alert"]'), true, `${tabId} no alert on failure ${i}`)
       assert.equal(selectedTab(pane), tabId)
@@ -150,19 +151,19 @@ test('detail refusals (401, 403, 404) clear the tab on the first failure in en a
   }
 })
 
-test('unclassified detail failures (400, 429, bare Error) clear the view at once, as a transient one does', async () => {
+test('unclassified detail failures (400, 429, bare Error) keep the view with a stale notice, as a transient one does', async () => {
   const { env, pane } = await openSwarm([swarmSpec('sw1', 'Alpha', 'impl-1', 'unclassified-post')], /Alpha/, 'Board')
   for (const [label, failure] of [['400', err('400', { status: 400, body: { detail: { code: 'bad_request' } } })], ['429', err('429', { status: 429 })], ['bare Error', new Error('boom')]]) {
     const restore503 = failDetail(env, '/swarms/sw1', err('503', { status: 503 }))
     await env.tick()
-    assert.doesNotMatch(textOf(pane), /unclassified-post|impl-1/, `503 before ${label} clears the view`)
-    assert.equal(alertText(pane), UNREACHABLE, `503 before ${label} shows the retry alert`)
+    assert.match(textOf(pane), /unclassified-post/, `503 before ${label} keeps the view`)
+    assert.equal(noticeText(pane).endsWith(UNREACHABLE), true, `503 before ${label} shows the stale notice`)
     restore503(); await env.tick()
     assert.match(textOf(pane), /unclassified-post/, `view back before ${label}`)
     const restore = failDetail(env, '/swarms/sw1', failure)
     await env.tick()
-    assert.doesNotMatch(textOf(pane), /unclassified-post|impl-1/, `${label} clears old content`)
-    assert.equal(absent(pane, '[role="alert"]'), false, `${label} shows alert`)
+    assert.match(textOf(pane), /unclassified-post/, `${label} keeps the content`)
+    assert.notEqual(noticeText(pane), '', `${label} shows the stale notice`)
     restore(); await env.tick()
     assert.match(textOf(pane), /unclassified-post/)
   }
@@ -173,8 +174,8 @@ test('switching Swarms while stale never leaks Swarm A data into Swarm B and kee
   const t0 = Math.floor(Date.now() / 1000); await env.tick(); const t1 = Math.floor(Date.now() / 1000)
   const orig = env.backend.handle
   const restoreA = failDetail(env, '/swarms/', err('503', { status: 503 }))
-  for (let i = 0; i < 3; i += 1) await env.tick()
-  assert.doesNotMatch(textOf(pane), /alpha-secret-post|alpha-w/); assert.equal(alertText(pane), UNREACHABLE)
+  for (let i = 0; i < 3; i += 1) { await env.advance(1500); await env.tick() }
+  assert.match(textOf(pane), /alpha-secret-post/); assert.equal(noticeText(pane).endsWith(UNREACHABLE), true)
   const beforeSwitch = liveText(pane)
   assert.equal(staleStrings(t0, t1, 'en').includes(beforeSwitch), true, `got ${beforeSwitch}`)
   restoreA()
@@ -224,7 +225,7 @@ test('a list from backend B, a re-validation read answered by backend A, then a 
   const net = twoBackends(env)
   net.routeBy((p) => (isList(p) ? 'B' : 'A'))
   await env.tick()
-  assert.deepEqual(net.sent().map((p) => p.replace(/\?rev=.*/, '?rev=')), ['B:/swarms?rev=', 'A:/swarms/sw-a'])
+  assert.deepEqual(net.sent().map((p) => p.replace(/([?&]rev=).*/, '$1')), ['A:/swarms/sw-a?rev=', 'B:/swarms?state=active&rev=', 'B:/swarms?rev=', 'A:/swarms/sw-a'])
   assert.match(textOf(pane), /alpha-secret-post/)
   net.routeBy(() => 'B')
   await assertAlphaGoneOnB(env, pane, net)

@@ -48,7 +48,7 @@ test('a running worker is tail-polled with next_cursor: new rows append, reset r
 
   gateway.append('sa-1', tool('terminal', 'npm test'), assistant('Tests pass.'))
   await env.tick()
-  assert.deepEqual(shownRoles(pane), ['user', 'tool', 'assistant'], 'reset: false appends')
+  assert.deepEqual(shownRoles(pane), ['assistant', 'tool', 'user'], 'reset: false appends')
   assert.equal(cursors(env).at(-1), 'cursor:lead-session:sa-1:oldest:1')
 
   gateway.replace('sa-1', [user('Compacted history')])
@@ -66,7 +66,7 @@ test('when the worker completes the last rows land and the tail timer stops for 
   gateway.append('sa-1', assistant('All done.'))
   gateway.finish('sa-1')
   await env.tick()
-  assert.deepEqual(shownRoles(pane), ['user', 'assistant'])
+  assert.deepEqual(shownRoles(pane), ['assistant', 'user'])
   assert.match(panelText(pane), /Finished\./)
   assert.doesNotMatch(panelText(pane), /Running/)
   assert.deepEqual(timers(env), ['1500', 'ant'], 'running: false and an empty page stop the tail')
@@ -88,7 +88,7 @@ test('a completed transcript longer than one page is read page by page, then not
     'cursor:lead-session:sa-1:oldest:250',
   ])
   assert.equal(pane.querySelectorAll('[data-transcript-row]').length, 250)
-  assert.match(textOf(pane.querySelector('[data-transcript-row]:last-child')), /reply 249/)
+  assert.match(textOf(pane.querySelector('[data-transcript-row]:first-child')), /reply 249/)
   assert.deepEqual(timers(env), ['1500', 'ant'])
   assert.match(panelText(pane), /Finished\./)
 })
@@ -197,7 +197,7 @@ test('an active worker: the first page is read on the Lead session, oldest first
     method: 'session.transcript',
     params: { session_id: 'lead-session', subagent_id: 'sa-1', cursor: null, limit: 100, order: 'oldest', profile: 'default' },
   })
-  assert.deepEqual(shownRoles(pane), ['user', 'tool', 'assistant'])
+  assert.deepEqual(shownRoles(pane), ['assistant', 'tool', 'user'])
   const text = panelText(pane)
   for (const part of ['@impl-1', 'Run the tests <b>now</b>', 'terminal', 'npm test', 'Started.', 'Running']) {
     assert.ok(text.includes(part), `${part} in: ${text}`)

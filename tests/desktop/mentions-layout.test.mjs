@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
+import { req as requireEl } from './colony-port.mjs'
 import { PLUGIN_PATH, act, button, cleanup, click, member, openPane, settle, setup, textOf } from './harness.mjs'
 
 const { mentionsLayout, mentionsSlots } = await import(new URL(`file://${PLUGIN_PATH}`).href)
 const cleanups = []
 afterEach(async () => { for (const fn of cleanups.splice(0).reverse()) fn(); await cleanup() })
-const requireEl = (root, sel) => { const el = root.querySelector(sel); if (!el) throw new Error(`missing element: ${sel}`); return el }
 const overlaps = (a, b) => a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6
 
 function assertValidLayout(layout, names, maxWidth) {
@@ -88,7 +88,7 @@ test('A3: mentionsLayout uses ring with Lead on top for small Swarms and rows fa
       const rows = mentionsLayout(names, width)
       assert.equal(rows.mode, 'rows')
       assertValidLayout(rows, names, width)
-      for (let i = 1; i < rows.nodes.length; i += 1) assert.ok(rows.nodes[i].y > rows.nodes[i - 1].y)
+      for (const node of rows.nodes.slice(1)) assert.ok(node.y > rows.nodes[0].y, 'the Lead stands alone on top')
       assert.ok(rows.nodes[0].x > 0 && rows.nodes[0].x + rows.nodes[0].w < width)
     }
   }
@@ -311,7 +311,7 @@ test('three-node ring at 900 px keeps every edge curve extrema, stroke, arrowhea
   assertEdgesInsideStage(pane, 900, TRAVEL_DOT_RADIUS)
 })
 
-test('travelling dot midpoint lies inside the stage for every edge at 900 px including a two-recipient return-arc flight', async () => {
+test('travelling dot rests at the end of its arrow, inside the stage, for every edge at 900 px including a two-recipient return-arc flight', async () => {
   const posts = [
     { author: 'coordinator', text: '@w-1 @w-2 kick off both' },
     { author: 'w-1', text: '@coordinator @w-2 hand off' },
@@ -342,8 +342,8 @@ test('travelling dot midpoint lies inside the stage for every edge at 900 px inc
       const [cx, cy, r] = [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy')), Number(dot.getAttribute('r'))]
       assert.ok([cx, cy, r].every(Number.isFinite) && r > 0, `step ${step} dot ${key} has finite cx, cy, r`)
       const edgePath = parseQuadPath(requireEl(pane, `[data-mentions-edge="${key}"]`).getAttribute('d'))
-      const [midX, midY] = quadPointAt(edgePath, 0.5)
-      assert.ok(Math.abs(cx - midX) <= 0.05 && Math.abs(cy - midY) <= 0.05, `step ${step} dot ${key} sits at curve midpoint`)
+      const [endX, endY] = quadPointAt(edgePath, 1)
+      assert.ok(Math.abs(cx - endX) <= 0.05 && Math.abs(cy - endY) <= 0.05, `step ${step} dot ${key} sits at the end of the curve`)
       assert.ok(cx - r >= -1e-6, `step ${step} dot ${key} left ${(cx - r).toFixed(2)} < 0`)
       assert.ok(cx + r <= stage.width + 1e-6, `step ${step} dot ${key} right ${(cx + r).toFixed(2)} > stage width ${stage.width}`)
       assert.ok(cy - r >= -1e-6, `step ${step} dot ${key} top ${(cy - r).toFixed(2)} < 0`)

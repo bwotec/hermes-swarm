@@ -16,6 +16,7 @@ import {
   settle,
   setup,
   type,
+  readMarkKey,
 } from './harness.mjs'
 
 afterEach(cleanup)
@@ -29,7 +30,7 @@ const roster = [
   member('verifier', { role: 'verifier' }),
 ]
 
-const firstNew = (pane) => pane.querySelector('[data-unread-divider]')?.nextElementSibling?.getAttribute('data-seq') ?? null
+const firstNew = (pane) => pane.querySelector('[data-unread-divider]')?.previousElementSibling?.getAttribute('data-seq') ?? null
 const selectedTab = (pane) => pane.querySelector('[role="tab"][aria-selected="true"] [data-tab-label]')?.textContent ?? null
 const readMarkTimers = (env) => env.liveTimeouts().filter((t) => t.ms === plugin.READ_MARK_DELAY_MS).length
 
@@ -44,7 +45,7 @@ async function openSwarm(posts, savedMark = 2) {
   const pane = await openPane(env)
   await click(button(pane, /Ship/))
   await env.tick()
-  if (savedMark !== null) env.ctx.storage.set('readMark.sw1', savedMark)
+  if (savedMark !== null) env.ctx.storage.set(readMarkKey(), savedMark)
   return { env, pane }
 }
 
@@ -74,14 +75,14 @@ test('passing through Board with ArrowRight twice leaves readMark unchanged, 0 t
   assert.equal(readMarkTimers(env), 1)
 
   await env.advance(Math.max(1, Math.floor(delay / 2)))
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 2, 'mark not written before delay elapses')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 2, 'mark not written before delay elapses')
 
   await pressTabKey(pane, 'ArrowRight')
-  assert.equal(selectedTab(pane), 'Members')
+  assert.equal(selectedTab(pane), 'Decisions')
   assert.equal(readMarkTimers(env), 0, 'leaving Board cancels the read-mark timer')
 
   await env.advance(delay * 2)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 2, 'mark stays unchanged after leaving Board')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 2, 'mark stays unchanged after leaving Board')
 
   await click(button(pane, 'Board'))
   assert.equal(firstNew(pane), '3', 'next visit still shows the divider before #3')
@@ -95,10 +96,10 @@ test('staying on Board at latest past READ_MARK_DELAY_MS saves readMark and clea
   await click(button(pane, 'Board'))
   assert.equal(firstNew(pane), '3')
   await env.advance(delay - 1)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 2, 'still unread 1 ms before delay')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 2, 'still unread 1 ms before delay')
 
   await env.advance(1)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 4, 'saved once delay elapses')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 4, 'saved once delay elapses')
 
   await click(button(pane, 'Overview'))
   await click(button(pane, 'Board'))
@@ -123,12 +124,12 @@ test('arrivals during search or an active Member chip stay unread until cleared 
   env.backend.addPost('sw1', { author: 'coordinator', text: 'four' })
   await env.tick()
   await env.advance(delay * 2)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 2, 'unread while searching')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 2, 'unread while searching')
 
   await type(search, '')
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 2, 'waits for delay after clearing search')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 2, 'waits for delay after clearing search')
   await env.advance(delay)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 4, 'marked read after delay at latest')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 4, 'marked read after delay at latest')
 
   await click(requireEl(pane, '[data-board-filter-toggle]'))
   const chip = requireEl(pane, '[data-member-chip="impl-1"]')
@@ -136,12 +137,12 @@ test('arrivals during search or an active Member chip stay unread until cleared 
   env.backend.addPost('sw1', { author: 'verifier', text: 'five' })
   await env.tick()
   await env.advance(delay * 2)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 4, 'unread while Member chip filter is active')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 4, 'unread while Member chip filter is active')
 
   await click(chip)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 4, 'waits for delay after clearing Member chip')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 4, 'waits for delay after clearing Member chip')
   await env.advance(delay)
-  assert.equal(env.ctx.storage.get('readMark.sw1', null), 5, 'marked read after delay')
+  assert.equal(env.ctx.storage.get(readMarkKey(), null), 5, 'marked read after delay')
 })
 
 for (const [label, cancel] of [
@@ -158,11 +159,11 @@ for (const [label, cancel] of [
     await click(button(pane, 'Board'))
     assert.equal(readMarkTimers(env), 1, 'timer scheduled on open')
     await env.advance(Math.max(1, Math.floor(delay / 2)))
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 2)
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 2)
 
     await cancel({ env, pane })
     assert.equal(readMarkTimers(env), 0, `0 live read-mark timers after ${label}`)
     await env.advance(delay * 2)
-    assert.equal(env.ctx.storage.get('readMark.sw1', null), 2, `mark never written after ${label}`)
+    assert.equal(env.ctx.storage.get(readMarkKey(), null), 2, `mark never written after ${label}`)
   })
 }

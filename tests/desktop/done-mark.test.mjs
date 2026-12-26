@@ -23,8 +23,9 @@ import {
   run,
   settle,
   setup,
-  textOf,
+  textOf, showRetired,
 } from './harness.mjs'
+import { byThread } from './colony-port.mjs'
 
 const plugin = await import(pathToFileURL(PLUGIN_PATH).href)
 const { antMarkTone } = plugin
@@ -648,7 +649,7 @@ test('AC 1: done mark sets style colours and computes a solid tick stroke differ
   const posts = [{ author: 'impl-1', text: '@coordinator [done] ready' }]
 
   // Standard 16px mark in Overview Team strip.
-  const { pane } = await openSwarmTab({ members, plan, posts }, null)
+  const { pane } = await openSwarmTab(byThread({ members, plan, posts }), null)
   const ovDoneAnt = req(pane, '[data-team-tile="impl-1"] [data-ant]')
   const ovInfo = inspectMark(ovDoneAnt)
   assert.equal(ovInfo.present, true, 'Overview Team done mark rendered')
@@ -659,7 +660,7 @@ test('AC 1: done mark sets style colours and computes a solid tick stroke differ
   assert.equal(ovInfo.pointerEvents, 'none')
   assertMarkComputedColoursInAllModes(ovDoneAnt, 'var(--ui-green)', 'standard 16px done mark')
 
-  // Compact 12px mark in mid-band Graph Colony (3 threads at 380 px).
+  // Compact 12px mark in the Graph Colony (3 job cells at 380 px).
   await click(button(pane, 'Graph'))
   const colonyDoneAnt = req(pane, '[data-colony-ant="impl-1"] [data-ant]')
   const cmpInfo = inspectMark(colonyDoneAnt)
@@ -672,8 +673,8 @@ test('AC 1: done mark sets style colours and computes a solid tick stroke differ
 // -- AC 2 & AC 6: Working dots use var(--ui-accent); done shows green mark and no separate dot -
 
 for (const [language, words] of [
-  ['en', { members: 'Members', graph: 'Graph', working: 'Working', done: 'Done' }],
-  ['pt-BR', { members: 'Membros', graph: 'Grafo', working: 'Trabalhando', done: 'Concluído' }],
+  ['en', { members: 'Members', graph: 'Graph', role: 'Coordinator', working: 'Working', done: 'Done' }],
+  ['pt-BR', { members: 'Membros', graph: 'Grafo', role: 'Coordenador', working: 'Trabalhando', done: 'Concluído' }],
 ]) {
   test(`AC 2 (${language}): working Member dot uses var(--ui-accent) in Overview Team, Members, TranscriptPanel, and Graph; done Member shows var(--ui-green) done mark with no separate dot`, async () => {
     const gateway = fakeGateway()
@@ -699,11 +700,11 @@ for (const [language, words] of [
     }
     const posts = [{ author: 'editor', text: '@coordinator [done] guide updated' }]
 
-    const { pane } = await openSwarmTab({ members, runs, plan, posts }, null, { language, gateway })
+    const { pane } = await openSwarmTab(byThread({ members, runs, plan, posts }), null, { language, gateway })
 
     // 1. Overview Team strip: active Lead & working worker dots use var(--ui-accent); done worker has mark and no dot.
     const leadCard = req(pane, '[data-team-lead]')
-    assert.equal(textOf(req(leadCard, '[data-status]')), words.working, `${language}: active Lead status word`)
+    assert.equal(textOf(req(leadCard, '[data-status]')), words.role, `${language}: active Lead says only the role`)
     assert.equal(tileDotBg(leadCard), 'var(--ui-accent)', `${language}: active working Lead dot uses var(--ui-accent)`)
     assert.equal(inspectMark(req(leadCard, '[data-ant]')).present, false, `${language}: active Lead has no mark`)
 
@@ -761,20 +762,20 @@ for (const [language, words] of [
     assert.equal(inspectMark(req(colWorkTile, '[data-ant]')).present, false)
     assert.equal(tileDotBg(colWorkTile), null, `${language}: Colony working ant has no green dot`)
 
-    await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+    await click(req(pane, '[data-colony-cell-btn="job:Retries"]'))
     const workCardRow = req(pane, '[data-colony-card-row="impl-1"]')
     assert.equal(inspectMark(req(workCardRow, '[data-ant]')).present, false)
     assert.equal(tileDotBg(workCardRow), null)
     assert.equal(workCardRow.lastElementChild.style.color, 'var(--ui-accent)', `${language}: ColonyCard working status uses accent`)
 
-    await click(req(pane, '[data-colony-cell-btn="thread-1"]'))
+    await click(req(pane, '[data-colony-cell-btn="job:Docs"]'))
     const doneCardRow = req(pane, '[data-colony-card-row="editor"]')
     assert.equal(inspectMark(req(doneCardRow, '[data-ant]')).discStyleFill, 'var(--ui-green)')
     assert.equal(tileDotBg(doneCardRow), null)
   })
 }
 
-test('AC 2 (Graph tally): Colony >18-thread tally working dot uses var(--ui-accent), done uses var(--ui-success), waiting uses ATTENTION', async () => {
+test('AC 2 (Graph tally): Colony >18-job tally working dot uses var(--ui-accent), done uses var(--ui-success), waiting uses ATTENTION', async () => {
   const workers = Array.from({ length: 19 }, (_, i) => {
     const name = `w-${i + 1}`
     if (i === 0) return member(name, { status: 'working', run_state: 'running', rule: 'run_active' })
@@ -786,7 +787,7 @@ test('AC 2 (Graph tally): Colony >18-thread tally working dot uses var(--ui-acce
     threads: workers.map((w, i) => ({ title: `T${i + 1}`, tasks: [{ title: `Task ${i + 1}`, owner: w.name }] })),
   }
   const { pane } = await openSwarmTab(
-    { members: [member('coordinator', { role: 'coordinator', status: 'working', run_state: 'running' }), ...workers], plan },
+    byThread({ members: [member('coordinator', { role: 'coordinator', status: 'working', run_state: 'running' }), ...workers], plan }),
     'Graph',
   )
   const tally = req(pane, '[data-colony-tally]')
@@ -810,6 +811,7 @@ for (const [language, words] of [
     {
       members: 'Members',
       graph: 'Graph',
+      role: 'Coordinator',
       closed: 'Closed',
       leadClosed: 'Lead · Closed',
       stopped: 'Stopped',
@@ -820,6 +822,7 @@ for (const [language, words] of [
     {
       members: 'Membros',
       graph: 'Grafo',
+      role: 'Coordenador',
       closed: 'Encerrado',
       leadClosed: 'Lead · Encerrado',
       stopped: 'Parado',
@@ -871,7 +874,7 @@ for (const [language, words] of [
     assert.notEqual(teamLeadInfo.discStyleFill, 'var(--ui-green)', `${language}: closed mark disc is neutral, not var(--ui-green)`)
     assert.equal(teamLeadInfo.tickStyleStroke, teamDoneInfo.tickStyleStroke, `${language}: closed mark uses the same solid tick stroke as done mark`)
     assert.equal(tileDotBg(leadCard), null, `${language}: closed Team Lead shows NO status dot`)
-    assert.equal(textOf(req(leadCard, '[data-status]')), words.closed, `${language}: word ${words.closed} stays on closed Team Lead`)
+    assert.equal(textOf(req(leadCard, '[data-status]')), `${words.role} · ${words.closed}`, `${language}: word ${words.closed} stays on closed Team Lead`)
     assertMarkComputedColoursInAllModes(teamLeadAnt, 'var(--ui-text-secondary)', `${language} closed Team Lead mark`)
 
     // Control: non-done parked worker on closed Swarm still gets neither mark nor dot.
@@ -957,7 +960,7 @@ test('AC 3 (compact Graph hub & live close repaint): closed Swarm transitions fr
   assert.equal(afterCloseHub.hasDoneAttr, false)
   assert.equal(afterCloseHub.discStyleFill, 'var(--ui-text-secondary)')
 
-  // Compact 12px hub queen (19 threads at 210 px -> tiny band, R < 26 -> size: 'colony' 22x18 -> 12px compact closed mark).
+  // Compact 12px hub queen (19 threads at 210 px -> bare cells, R < 26 -> a 22x18 ant -> 12px compact closed mark).
   await resetPanes()
   const proto = window.HTMLElement.prototype
   const origClientWidth = Object.getOwnPropertyDescriptor(proto, 'clientWidth')
@@ -979,25 +982,25 @@ test('AC 3 (compact Graph hub & live close repaint): closed Swarm transitions fr
     threads: manyWorkers.map((w, i) => ({ title: `T${i + 1}`, tasks: [{ title: `Step ${i + 1}`, owner: w.name }] })),
   }
   const { pane: tinyPane } = await openSwarmTab(
-    {
+    byThread({
       state: 'closed',
       members: [
         member('coordinator', { role: 'coordinator', status: 'idle', run_state: 'running', rule: 'swarm_closed' }),
         ...manyWorkers,
       ],
       plan: manyPlan,
-    },
+    }),
     'Graph',
   )
   const tinyMap = req(tinyPane, '[data-colony-map]')
-  assert.equal(tinyMap.getAttribute('data-colony-band'), 'tiny', 'narrow 19-thread Colony renders in tiny band')
-  assert.equal(Number(tinyMap.getAttribute('data-colony-radius')) < 26, true, 'narrow 19-thread Colony reaches R < 26 for compact hub')
+  assert.equal(tinyMap.hasAttribute('data-colony-bare'), true, 'narrow 19-job Colony draws bare cells')
+  assert.equal(Number(tinyMap.getAttribute('data-colony-radius')) < 26, true, 'narrow 19-job Colony reaches R < 26 for compact hub')
   const tinyHubAnt = req(tinyPane, '[data-colony-ant="coordinator"] [data-ant]')
   const tinyHubInfo = inspectMark(tinyHubAnt)
-  assert.equal(tinyHubInfo.present, true, 'compact tiny-band closed hub Lead renders closed mark')
-  assert.equal(tinyHubInfo.hasClosedAttr, true, 'compact tiny-band closed hub Lead carries data-ant-closed-mark')
+  assert.equal(tinyHubInfo.present, true, 'compact closed hub Lead renders closed mark')
+  assert.equal(tinyHubInfo.hasClosedAttr, true, 'compact closed hub Lead carries data-ant-closed-mark')
   assert.equal(tinyHubInfo.hasDoneAttr, false)
-  assert.equal(tinyHubInfo.width, '12px', 'compact tiny-band closed hub Lead renders 12px mark')
+  assert.equal(tinyHubInfo.width, '12px', 'compact closed hub Lead renders 12px mark')
   assert.equal(tinyHubInfo.discStyleFill, 'var(--ui-text-secondary)')
   assertMarkComputedColoursInAllModes(tinyHubAnt, 'var(--ui-text-secondary)', 'compact 12px closed Lead mark')
 })
@@ -1049,7 +1052,7 @@ test('AC 3 controls: active idle Lead keeps its secondary status dot, active don
   ]
   const { pane: abPane } = await openSwarmTab({ state: 'abandoned', members: abandonedMembers }, null)
   const abLead = req(abPane, '[data-team-lead]')
-  assert.equal(textOf(req(abLead, '[data-status]')), 'Stopped', 'abandoned Lead keeps Stopped wording')
+  assert.equal(textOf(req(abLead, '[data-status]')), 'Coordinator · Stopped', 'abandoned Lead keeps Stopped wording')
   assert.equal(inspectMark(req(abLead, '[data-ant]')).present, false, 'abandoned Lead has NO closed mark in Team strip')
   assert.equal(tileDotBg(abLead), 'var(--ui-text-secondary)', 'abandoned Lead keeps today grey dot in Team strip')
 
@@ -1085,12 +1088,13 @@ test('AC 4: retired Member (and retired Lead on a closed Swarm) shows neither do
     assert.equal(tileDotBg(retiredRow), null, `${swarmState}: Members retired has no status dot`)
 
     await click(button(pane, 'Graph'))
+    await showRetired(pane)
     const colRetAnt = req(pane, '[data-colony-ant="old-1"] [data-ant]')
     assert.equal(colRetAnt.getAttribute('data-ant-pose'), 'retired', `${swarmState}: Graph retired pose`)
     assert.equal(inspectMark(colRetAnt).present, false, `${swarmState}: Graph retired shows neither mark`)
     assert.equal(inspectMark(colRetAnt).svgCount, 1)
 
-    await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+    await click(req(pane, '[data-colony-cell-btn="job:Worker"]'))
     const cardRetAnt = req(pane, '[data-colony-card-row="old-1"] [data-ant]')
     assert.equal(inspectMark(cardRetAnt).present, false, `${swarmState}: ColonyCard retired shows neither mark`)
     assert.equal(inspectMark(cardRetAnt).svgCount, 1)
@@ -1132,9 +1136,10 @@ test('AC 5: attention dots and marks stay unchanged in Overview Team, Members, a
 
   const { pane } = await openSwarmTab({ members, runs }, null, { gateway })
 
-  // Overview Team: attention Lead & worker keep non-circle `!` mark in ATTENTION, no done/closed mark.
-  const leadBang = tileAttnBang(req(pane, '[data-team-lead]'))
-  assert.deepEqual(leadBang, { text: '!', background: ATTENTION }, 'Overview Team attention Lead keeps ! badge in ATTENTION')
+  // Overview Team: only the Stall makes the Lead tile loud, so this Lead keeps a quiet dot. The attention
+  // worker keeps the non-circle `!` mark in ATTENTION. Neither has a done/closed mark.
+  assert.equal(tileAttnBang(req(pane, '[data-team-lead]')), null, 'Overview Team Lead has no ! badge without the Stall')
+  assert.equal(tileDotBg(req(pane, '[data-team-lead]')), 'var(--ui-text-secondary)', 'Overview Team Lead keeps a quiet dot')
   assert.equal(inspectMark(req(pane, '[data-team-lead] [data-ant]')).present, false)
 
   const workerBang = tileAttnBang(req(pane, '[data-team-tile="verifier"]'))
@@ -1446,7 +1451,7 @@ for (const [language, words] of [
     },
   ],
 ]) {
-  test(`P1 done + unread (${language}): done Member with ended_with_unread shows green done mark, NO tile dot, and keeps unread notice in Members and TranscriptPanel while non-done attention Member keeps amber tile dot`, async () => {
+  test(`P1 done + unread (${language}): done Member with ended_with_unread shows green done mark, NO tile dot, and hides unread notice in Members and TranscriptPanel while non-done attention Member keeps amber tile dot`, async () => {
     const gateway = fakeGateway()
       .child('sa-done-unread', {
         rows: [{ role: 'assistant', text: 'Checklist finished', timestamp: T + 20 }],
@@ -1504,7 +1509,7 @@ for (const [language, words] of [
     assert.equal(textOf(verifierNotice), words.unreadNotice, `${language}: non-done @verifier keeps unread notice copy`)
     assert.equal(req(verifierNotice, 'span[aria-hidden="true"]').style.background, ATTENTION, `${language}: non-done @verifier keeps unread notice dot`)
 
-    // Done + unread @editor in Members: keeps green done mark AND unread notice + dot, suppresses tile dot.
+    // Done + unread @editor in Members: keeps green done mark without an unread notice or tile dot.
     const editorRow = memberRow(pane, 'editor')
     assert.equal(textOf(req(editorRow, '[data-status]')), words.done, `${language}: @editor keeps ${words.done} status label`)
     const editorMark = inspectMark(req(editorRow, '[data-ant]'))
@@ -1513,9 +1518,7 @@ for (const [language, words] of [
     assert.equal(editorMark.hasClosedAttr, false)
     assert.equal(editorMark.discStyleFill, 'var(--ui-green)', `${language}: Members done+unread @editor disc uses var(--ui-green)`)
 
-    const editorNotice = req(editorRow, '[data-ended-unread]')
-    assert.equal(textOf(editorNotice), words.unreadNotice, `${language}: Members done+unread @editor keeps unread notice copy`)
-    assert.equal(req(editorNotice, 'span[aria-hidden="true"]').style.background, ATTENTION, `${language}: Members done+unread @editor keeps unread notice dot`)
+    assert.equal(editorRow.querySelector('[data-ended-unread]') === null, true, `${language}: editorRow hides unread notice`)
     assert.equal(tileDotBg(editorRow), null, `${language}: Members done+unread @editor has NO amber or green tile dot`)
 
     // TranscriptPanel for @editor: keeps green done mark and suppresses tile dot.
@@ -1527,9 +1530,7 @@ for (const [language, words] of [
     assert.equal(trEditorMark.hasClosedAttr, false)
     assert.equal(trEditorMark.discStyleFill, 'var(--ui-green)')
     assert.equal(tileDotBg(editorPanel), null, `${language}: TranscriptPanel done+unread @editor has NO amber or green tile dot`)
-    const trEditorNotice = req(editorPanel, '[data-ended-unread]')
-    assert.equal(textOf(trEditorNotice), words.unreadNotice, `${language}: TranscriptPanel done+unread @editor keeps unread notice copy`)
-    assert.equal(req(trEditorNotice, 'span[aria-hidden="true"]').style.background, ATTENTION, `${language}: TranscriptPanel done+unread @editor keeps unread notice dot`)
+    assert.equal(editorPanel.querySelector('[data-ended-unread]') === null, true, `${language}: editorPanel hides unread notice`)
     await click(req(editorPanel, 'button'))
 
     // TranscriptPanel for @verifier: non-done + unread control keeps amber ATTENTION tile dot and unread notice.

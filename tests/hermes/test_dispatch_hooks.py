@@ -96,14 +96,14 @@ class TestDispatchHooks(HookTestCase):
             self.assertEqual(logged.get(m), (f"sa-{m}", d))
 
     def test_partial_refusal_marks_missing_without_shifting_and_recovers(self) -> None:
-        sid = self.start_named("a1", "a2", "b1", "b2", "b3", "c1", "c2", "d1", "d2")
+        sid = self.start_named("aa1", "aa2", "bb1", "bb2", "bb3", "cc1", "cc2", "dd1", "dd2")
         r0 = [_refused(0)]
         mu = _bg("d-b", ["sa-b2", "sa-b3"], units=[("d-bu1", 1), ("d-bu2", 2)], refused=r0)
         cases = (
-            (("a1", "a2"), (("a2", "sa-a2", "d-a"),), _bg("d-a", ["sa-a2"], refused=r0)),
-            (("b1", "b2", "b3"), (("b2", "sa-b2", "d-bu1"), ("b3", "sa-b3", "d-bu2")), mu),
-            (("c1", "c2"), (("c2", "sa-c2", "d-c"),), _bg("d-c", [None, "sa-c2"])),
-            (("d1", "d2"), (("d2", "sa-d2", "d-d"),), _sync("d-d", (0, None), (1, "sa-d2"))),
+            (("aa1", "aa2"), (("aa2", "sa-a2", "d-a"),), _bg("d-a", ["sa-a2"], refused=r0)),
+            (("bb1", "bb2", "bb3"), (("bb2", "sa-b2", "d-bu1"), ("bb3", "sa-b3", "d-bu2")), mu),
+            (("cc1", "cc2"), (("cc2", "sa-c2", "d-c"),), _bg("d-c", [None, "sa-c2"])),
+            (("dd1", "dd2"), (("dd2", "sa-d2", "d-d"),), _sync("d-d", (0, None), (1, "sa-d2"))),
         )
         for batch, kept, result in cases:
             for member, sa, _ in kept:
@@ -112,9 +112,9 @@ class TestDispatchHooks(HookTestCase):
             self.assertEqual(self.dispatch_of(sid)[batch[0]], "missing")
             for member, _, del_id in kept:
                 self.assert_bound(sid, member, del_id)
-        self.spawn("sa-a1-new", "cs-a1-new", goal=self.mk(sid, "a1"))
-        self.fire_del(self.tasks(sid, "a1"), _bg("d-retry", ["sa-a1-new"]))
-        self.assert_bound(sid, "a1", "d-retry")
+        self.spawn("sa-a1-new", "cs-a1-new", goal=self.mk(sid, "aa1"))
+        self.fire_del(self.tasks(sid, "aa1"), _bg("d-retry", ["sa-a1-new"]))
+        self.assert_bound(sid, "aa1", "d-retry")
 
     def test_sent_checkin_enforcement_and_wrong_marker_start(self) -> None:
         names = ("bg1", "bg2", "mu1", "mu2", "sy1")
@@ -139,46 +139,46 @@ class TestDispatchHooks(HookTestCase):
             self.assert_bound(sid, m, d)
 
     def test_owner_keeps_slot_edge_cases_and_legacy_no_record(self) -> None:
-        sid = self.start_named("m1", "m2")
-        t1, t2 = self.tasks(sid, "m1"), self.tasks(sid, "m2")
-        self.spawn("sa-1", "cs-1", goal=self.mk(sid, "m1"))
+        sid = self.start_named("mm1", "mm2")
+        t1, t2 = self.tasks(sid, "mm1"), self.tasks(sid, "mm2")
+        self.spawn("sa-1", "cs-1", goal=self.mk(sid, "mm1"))
         self.fire_del(t1, _bg("d-1", ["sa-1"]))
         before_unrel = self.dump()
         self.fire_del(t2, _bg("d-o", ["sa-o"]), session="other-lead")
         for res in (_bg("d-1", ["sa-1"]), _bg("d-2", ["sa-other"]), _bg("d-3", [None])):
             self.fire_del(t1, res)
-        self.fire_del(self.tasks(sid, "m2", "m2"), _bg("d-dup", ["sa-x", "sa-y"]))
+        self.fire_del(self.tasks(sid, "mm2", "mm2"), _bg("d-dup", ["sa-x", "sa-y"]))
         self.fire_del(t2, _bg("d-bad", ["sa-x", "sa-y"]))
         self.fire_del(t2, _bg("d-g", ["sa-x"], goals=["a", "b"]))
         self.fire_del(t2, _sync("d-s", (0, "sa-x"), (1, "sa-y")))
         self.assertEqual(self.dump(), before_unrel)
         stop_p = subagent_stop_payload(parent_session_id=LEAD, child_session_id="cs-1")
         self.ctx.fire("subagent_stop", **stop_p)
-        self.spawn("sa-other", "cs-other", goal=self.mk(sid, "m1"))
-        self.assertEqual(self.slot_of(sid, "m1"), ("running", "sa-other"))
+        self.spawn("sa-other", "cs-other", goal=self.mk(sid, "mm1"))
+        self.assertEqual(self.slot_of(sid, "mm1"), ("running", "sa-other"))
         self.fire_del(t1, _bg("d-other", ["sa-other"]))
-        self.assertEqual(self.latest_dispatch(sid, "m1"), ("sa-other", "d-other"))
-        self.assertEqual(self.run_dels(sid, "m1"), ["d-1", "d-other"])
-        self.spawn("sa-1", "cs-1", goal=self.mk(sid, "m1"))
+        self.assertEqual(self.latest_dispatch(sid, "mm1"), ("sa-other", "d-other"))
+        self.assertEqual(self.run_dels(sid, "mm1"), ["d-1", "d-other"])
+        self.spawn("sa-1", "cs-1", goal=self.mk(sid, "mm1"))
         self.fire_del({"action": "continue", "subagent_id": "sa-1"}, _bg("d-old", ["sa-1"]))
-        self.assertEqual(self.slot_of(sid, "m1"), ("running", "sa-other"))
-        self.assertEqual(self.run_dels(sid, "m1"), ["d-1", "d-other"])
+        self.assertEqual(self.slot_of(sid, "mm1"), ("running", "sa-other"))
+        self.assertEqual(self.run_dels(sid, "mm1"), ["d-1", "d-other"])
         self.stop_run("cs-other")
-        self.spawn("sa-other", "cs-other", goal=self.mk(sid, "m1"))
+        self.spawn("sa-other", "cs-other", goal=self.mk(sid, "mm1"))
         self.fire_del({"action": "continue", "subagent_id": "sa-other"}, _bg("d-cont", ["sa-other"]))
-        self.assertEqual(self.run_dels(sid, "m1"), ["d-1", "d-other", "d-cont"])
-        self.spawn("sa-free", "cs-free", goal="Summarize README.")
+        self.assertEqual(self.run_dels(sid, "mm1"), ["d-1", "d-other", "d-cont"])
+        self.spawn("sa-free", "", goal=self.mk(sid, "mm2"))
         before_free = self.dump()
         self.fire_del({"tasks": [{"goal": "Summarize README."}]}, _bg("d-free", ["sa-free"]))
         self.assertEqual(self.dump(), before_free)
-        self.assertEqual((self.dispatch_of(sid)["m2"], self.run_dels(sid, "m2")), ("reserved", []))
+        self.assertEqual((self.dispatch_of(sid)["mm2"], self.run_dels(sid, "mm2")), ("reserved", []))
         snap, now = read_snapshot(self.core().db, sid), int(self.ctx.clock())
         assert snap is not None
-        row = next(r for r in derive_overview(snap, now=now) if r.name == "m2")
+        row = next(r for r in derive_overview(snap, now=now) if r.name == "mm2")
         st = detect_stall(snap, now=now).stalled
         self.assertEqual((row.status, row.rule, st), ("queued", "awaiting_start", False))
-        self.assertTrue(self.checkin("m2", "sa-free", "cs-free", swarm_id=sid)["ok"])
-        self.assertEqual(self.dispatch_of(sid)["m2"], "bound")
+        self.assertTrue(self.checkin("mm2", "sa-free", "cs-free", swarm_id=sid)["ok"])
+        self.assertEqual(self.dispatch_of(sid)["mm2"], "bound")
 
     def slot_of(self, sid: str, member: str) -> tuple[str, str | None]:
         rec = self.core().get_member(sid, member)
@@ -261,13 +261,13 @@ class TestDispatchHooks(HookTestCase):
                     self.assertEqual(self.dump(), before_old)
 
     def test_live_owner_continue_binds_while_the_record_names_an_earlier_subagent(self) -> None:
-        sid = self.start_named("m1")
-        self.spawn("sa-a", "cs-a", goal=self.mk(sid, "m1"))
-        self.fire_del(self.tasks(sid, "m1"), _bg("d-a", ["sa-a"]))
+        sid = self.start_named("mm1")
+        self.spawn("sa-a", "cs-a", goal=self.mk(sid, "mm1"))
+        self.fire_del(self.tasks(sid, "mm1"), _bg("d-a", ["sa-a"]))
         self.stop_run("cs-a")
         # sa-n replaces sa-a and its result is never recorded: the record still names sa-a.
-        self.spawn("sa-n", "cs-n", goal=self.mk(sid, "m1"))
-        self.assertEqual(self.latest_dispatch(sid, "m1"), ("sa-a", "d-a"))
+        self.spawn("sa-n", "cs-n", goal=self.mk(sid, "mm1"))
+        self.assertEqual(self.latest_dispatch(sid, "mm1"), ("sa-a", "d-a"))
         self.ctx.clock.advance(60)
         self.assertTrue(self.post("[done] parser finished", "sa-n", "cs-n")["ok"])
         self.ctx.clock.advance(60)
@@ -275,28 +275,28 @@ class TestDispatchHooks(HookTestCase):
         def runs() -> list[tuple[str | None, str]]:
             return [
                 (r.subagent_id, r.end_status or "open")
-                for r in self.core().list_member_runs(sid, member="m1")
+                for r in self.core().list_member_runs(sid, member="mm1")
             ]
 
         def overview() -> tuple[str, str]:
             snap = read_snapshot(self.core().db, sid)
             assert snap is not None
-            row = next(r for r in derive_overview(snap, now=int(self.ctx.clock())) if r.name == "m1")
+            row = next(r for r in derive_overview(snap, now=int(self.ctx.clock())) if r.name == "mm1")
             return (row.status, row.rule)
 
         self.assertEqual(
             (runs(), overview()), ([("sa-a", "completed"), ("sa-n", "open")], ("done", "latest_post_done"))
         )
         # The stop hook of sa-n was lost; the Lead continues sa-n: same ids, original goal.
-        self.spawn("sa-n", "cs-n", goal=self.mk(sid, "m1"))
+        self.spawn("sa-n", "cs-n", goal=self.mk(sid, "mm1"))
         continued = [("sa-a", "completed"), ("sa-n", "unknown"), ("sa-n", "open")]
         self.assertEqual(runs(), continued)
-        self.assertEqual(self.slot_of(sid, "m1"), ("running", "sa-n"))
+        self.assertEqual(self.slot_of(sid, "mm1"), ("running", "sa-n"))
         self.ctx.clock.advance(60)
         self.assertEqual(overview(), ("working", "run_active"))
         # Another subagent carrying the marker still binds nothing while the owner is live.
-        self.spawn("sa-x", "cs-x", goal=self.mk(sid, "m1"))
-        self.assertEqual((self.slot_of(sid, "m1"), runs()), (("running", "sa-n"), continued))
+        self.spawn("sa-x", "cs-x", goal=self.mk(sid, "mm1"))
+        self.assertEqual((self.slot_of(sid, "mm1"), runs()), (("running", "sa-n"), continued))
 
 
 if __name__ == "__main__":

@@ -49,9 +49,9 @@ test('audit details are shown as text, never as HTML', async () => {
 test('the raw JSON view is read-only text of the whole export', async () => {
   const { env, pane } = await history()
   await click(button(pane, 'swarm.json'))
-  const view = pane.querySelector('[data-raw-json]')
-  assert.equal(view.tagName, 'PRE')
-  const shown = JSON.parse(view.textContent)
+  const views = [...pane.querySelectorAll('[data-raw-json]')]
+  assert.deepEqual(views.map((view) => view.tagName), ['PRE', 'PRE', 'PRE'])
+  const shown = Object.assign({}, ...views.map((view) => JSON.parse(view.textContent)))
   assert.deepEqual(shown, env.backend.handle('/swarms/sw1/raw'))
   assert.equal(pane.querySelectorAll('textarea, input').length, 0)
 })
@@ -59,7 +59,7 @@ test('the raw JSON view is read-only text of the whole export', async () => {
 test('Copy JSON puts the export on the clipboard', async () => {
   const { env, pane } = await history()
   await click(button(pane, 'swarm.json'))
-  await click(button(pane, 'Copy JSON'))
+  await click(button(pane, 'Copy JSON (private)'))
   assert.equal(env.fake.clipboard.length, 1)
   assert.deepEqual(JSON.parse(env.fake.clipboard[0]), env.backend.handle('/swarms/sw1/raw'))
   assert.match(textOf(pane), /Copied/)
@@ -83,7 +83,7 @@ test('after the plugin unloads its pane is closed and its buttons do nothing', a
   env.clearCalls()
   await click(button(pane, 'Refresh'))
   await click(button(pane, 'swarm.json'))
-  await click(button(pane, 'Copy JSON'))
+  await click(button(pane, 'Copy JSON (private)'))
   assert.deepEqual(env.paths(), [])
   assert.deepEqual(env.fake.clipboard, [])
   assert.equal(env.timersCreated(), timers, 'no timer after unload')

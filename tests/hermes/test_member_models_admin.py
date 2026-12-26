@@ -10,7 +10,7 @@ from swarm_board.core import SwarmBoard
 from swarm_board.core.member_models import resolve_member_route
 from swarm_board.hermes.config import remember_lead_model
 from swarm_board.hermes.hooks import _storage_scope
-from tests.hermes.test_tools import START_DIRECTIVE_NOTE_EN, PluginTestCase
+from tests.hermes.test_tools import START_DIRECTIVE_NOTE_EN, PluginTestCase, without_thread_warnings
 
 
 def _opt(name: str, model: str, effort: str | None = None) -> dict[str, Any]:
@@ -28,6 +28,13 @@ def _m1() -> dict[str, Any]:
 
 def _m2() -> dict[str, Any]:
     return _model_map("fast", [_opt("fast", "fast-m"), _opt("deep", "lead-m", "xhigh")])
+
+
+def _no_job(member: str, runs_on: str = "the subagent model") -> str:
+    return (
+        f"@{member}: 'fast' is neither a route nor a job of the plugin; it runs on {runs_on}. "
+        'swarm_admin(action="routes") lists the jobs.'
+    )
 
 
 def _scout(name: str, *, option: str | None = None, brief: str | None = "Work.") -> dict[str, Any]:
@@ -88,7 +95,7 @@ class TestMemberModelsAdmin(PluginTestCase):
         self.ctx.config["model"] = {"default": "fast-m"}
 
         # Before a remembered runtime model, model.default ("fast-m") matches "fast".
-        cfg_only = self._start([_scout("s0")], title="Cfg")
+        cfg_only = self._start([_scout("ss0")], title="Cfg")
         self.assertEqual(cfg_only["brief_envelopes"][0]["option"], "fast")
         self.assertTrue(self._admin({"action": "close"})["ok"])
 
@@ -98,20 +105,20 @@ class TestMemberModelsAdmin(PluginTestCase):
             "Members run on route 'deep' (lead-m, effort xhigh); "
             "the effort comes from the route, not the main model."
         )
-        started = self._start([_scout("s1", option="fast")], title="Main M2")
+        started = self._start([_scout("ss1", option="fast")], title="Main M2")
         env = started["brief_envelopes"][0]
         self._assert_option_after_hint(env)
         self.assertEqual((env["option_hint"], env["option"]), ("fast", "deep"))
         self.assertEqual((started["warnings"], started["notes"]), ([], [START_DIRECTIVE_NOTE_EN, note]))
 
-        enlisted = self._enlist([_scout("s2")])
+        enlisted = self._enlist([_scout("ss2")])
         env2 = enlisted["brief_envelopes"][0]
         self._assert_option_after_hint(env2)
         self.assertEqual((env2["option_hint"], env2["option"]), (None, "deep"))
-        self.assertEqual((enlisted["warnings"], enlisted["notes"]), ([], [note]))
+        self.assertEqual((without_thread_warnings(enlisted["warnings"]), enlisted["notes"]), ([], [note]))
 
         audit = self._audit(started["swarm_id"])
-        for action, names in (("swarm_start", ["s1"]), ("enlist", ["s2"])):
+        for action, names in (("swarm_start", ["ss1"]), ("enlist", ["ss2"])):
             d = audit[action]
             self.assertEqual(
                 (d["member_models"], d["member_models_effective"], d["members"], d["options"]),
@@ -145,7 +152,7 @@ class TestMemberModelsAdmin(PluginTestCase):
 
         self.ctx.config["delegation"]["backends"]["model_map"]["options"].append(_opt("review", "rev-m"))
         enlisted = self._enlist([_scout("m-live", option="review")])
-        self.assertEqual((enlisted["warnings"], enlisted["notes"]), ([], []))
+        self.assertEqual((without_thread_warnings(enlisted["warnings"]), enlisted["notes"]), ([], []))
         self.assertEqual(enlisted["brief_envelopes"][0]["option"], "review")
 
         audit = self._audit(started["swarm_id"])
@@ -162,7 +169,7 @@ class TestMemberModelsAdmin(PluginTestCase):
     def test_subagents_mode_on_m1_and_d1_adds_no_route_warning(self) -> None:
         self.ctx.set_setting("member_models", "subagents")
         self.ctx.config["delegation"] = _m1()
-        with_brief = self._start([_scout("s1", option="fast")])
+        with_brief = self._start([_scout("ss1", option="fast")])
         self.assertIsNone(with_brief["brief_envelopes"][0]["option"])
         self.assertEqual((with_brief["warnings"], with_brief["notes"]), ([], [START_DIRECTIVE_NOTE_EN]))
         s1_detail = self._audit(with_brief["swarm_id"])["swarm_start"]
@@ -173,12 +180,10 @@ class TestMemberModelsAdmin(PluginTestCase):
         self.assertTrue(self._admin({"action": "close"})["ok"])
 
         self.ctx.config["delegation"] = {"backend": "default", "model": "sub-m"}
-        no_brief = self._start([_scout("s2", option="fast", brief=None)])
+        no_brief = self._start([_scout("ss2", option="fast", brief=None)])
         self.assertIsNone(no_brief["brief_envelopes"][0]["option"])
         self.assertEqual(no_brief["notes"], [START_DIRECTIVE_NOTE_EN])
-        self.assertEqual(
-            no_brief["warnings"], ["@s2 has no public brief; the Board will not show its assignment"]
-        )
+        self.assertEqual(no_brief["warnings"], [_no_job("ss2")])
         s2_detail = self._audit(no_brief["swarm_id"])["swarm_start"]
         self.assertEqual(
             (s2_detail["member_models"], s2_detail["member_models_effective"]),
@@ -206,11 +211,12 @@ class TestMemberModelsAdmin(PluginTestCase):
             with self.subTest(mode=mode):
                 self.ctx.set_setting("member_models", mode)
                 self.ctx.config["delegation"] = delegation
-                started = self._start([_scout("s1", option="fast"), _scout("s2")])
+                started = self._start([_scout("ss1", option="fast"), _scout("ss2")])
                 try:
                     self.assertEqual([e["option"] for e in started["brief_envelopes"]], [None, None])
                     self.assertEqual(
-                        (started["warnings"], started["notes"]), ([expected], [START_DIRECTIVE_NOTE_EN])
+                        (started["warnings"], started["notes"]),
+                        ([expected, _no_job("ss1")], [START_DIRECTIVE_NOTE_EN]),
                     )
                 finally:
                     self.assertTrue(self._admin({"action": "close"})["ok"])
@@ -218,7 +224,7 @@ class TestMemberModelsAdmin(PluginTestCase):
     def test_main_on_profile_routes_leaves_option_none(self) -> None:
         self.ctx.set_setting("member_models", "main")
         self.ctx.config["delegation"] = {"backend": "profile_routes"}
-        started = self._start([_scout("s1", option="fast")])
+        started = self._start([_scout("ss1", option="fast")])
         self.assertIsNone(started["brief_envelopes"][0]["option"])
 
     def test_auto_on_model_map_with_default_returns_note_warnings_envelopes_and_history(self) -> None:
@@ -257,15 +263,15 @@ class TestMemberModelsAdmin(PluginTestCase):
                     )
 
                     enlisted = self._enlist(
-                        [_scout("m-w2", option="fast"), _scout("m-w2-bad", option="missing")]
+                        [_scout("mm-w2", option="fast"), _scout("m-w2-bad", option="missing")]
                     )
                     self.assertEqual(enlisted["notes"], [expected_note])
                     self.assertEqual(
                         [(e["member"], e["option_hint"], e["option"]) for e in enlisted["brief_envelopes"]],
-                        [("m-w2", "fast", "fast"), ("m-w2-bad", "missing", None)],
+                        [("mm-w2", "fast", "fast"), ("m-w2-bad", "missing", None)],
                     )
                     self.assertEqual(
-                        enlisted["warnings"],
+                        without_thread_warnings(enlisted["warnings"]),
                         [
                             "@m-w2-bad: route 'missing' is not configured; "
                             "it runs on the default route 'general'."
@@ -280,7 +286,7 @@ class TestMemberModelsAdmin(PluginTestCase):
                     )
                     self.assertEqual(
                         (e["member_models"], e["member_models_effective"], e["members"], e["options"]),
-                        ("auto", "routes", ["m-w2", "m-w2-bad"], ["fast", None]),
+                        ("auto", "routes", ["mm-w2", "m-w2-bad"], ["fast", None]),
                     )
                 finally:
                     self.assertTrue(self._admin({"action": "close"})["ok"])
@@ -312,13 +318,16 @@ class TestMemberModelsAdmin(PluginTestCase):
             ],
         )
 
-        enlisted = self._enlist([_scout("m-w2", option="deep"), _scout("m-w2-none")])
+        enlisted = self._enlist([_scout("mm-w2", option="deep"), _scout("m-w2-none")])
         self.assertEqual(enlisted["notes"], [expected_note])
         self.assertEqual(
             [(e["member"], e["option_hint"], e["option"]) for e in enlisted["brief_envelopes"]],
-            [("m-w2", "deep", "deep"), ("m-w2-none", None, None)],
+            [("mm-w2", "deep", "deep"), ("m-w2-none", None, None)],
         )
-        self.assertEqual(enlisted["warnings"], ["@m-w2-none has no route; it runs on the Lead's model."])
+        self.assertEqual(
+            without_thread_warnings(enlisted["warnings"]),
+            ["@m-w2-none has no route; it runs on the Lead's model."],
+        )
 
         audit = self._audit(started["swarm_id"])
         s, e = audit["swarm_start"], audit["enlist"]
@@ -328,7 +337,7 @@ class TestMemberModelsAdmin(PluginTestCase):
         )
         self.assertEqual(
             (e["member_models"], e["member_models_effective"], e["members"], e["options"]),
-            ("auto", "routes", ["m-w2", "m-w2-none"], ["deep", None]),
+            ("auto", "routes", ["mm-w2", "m-w2-none"], ["deep", None]),
         )
 
     def test_auto_off_model_map_acts_as_subagents_with_no_notes_or_route_warnings(self) -> None:
@@ -344,28 +353,33 @@ class TestMemberModelsAdmin(PluginTestCase):
                 else:
                     self.ctx.set_setting("member_models", setting)
                 self.ctx.config["delegation"] = delegation
-                started = self._start([_scout("s1", option="fast"), _scout("s2")], title=f"Auto {label}")
+                started = self._start([_scout("ss1", option="fast"), _scout("ss2")], title=f"Auto {label}")
                 try:
-                    self.assertEqual((started["warnings"], started["notes"]), ([], [START_DIRECTIVE_NOTE_EN]))
+                    self.assertEqual(
+                        (started["warnings"], started["notes"]), ([_no_job("ss1")], [START_DIRECTIVE_NOTE_EN])
+                    )
                     self.assertEqual(
                         [(e["member"], e["option_hint"], e["option"]) for e in started["brief_envelopes"]],
-                        [("s1", "fast", None), ("s2", None, None)],
+                        [("ss1", "fast", None), ("ss2", None, None)],
                     )
-                    enlisted = self._enlist([_scout("s3", option="fast")])
-                    self.assertEqual((enlisted["warnings"], enlisted["notes"]), ([], []))
+                    enlisted = self._enlist([_scout("ss3", option="fast")])
+                    self.assertEqual(
+                        (without_thread_warnings(enlisted["warnings"]), enlisted["notes"]),
+                        ([_no_job("ss3")], []),
+                    )
                     self.assertEqual(
                         [(e["member"], e["option_hint"], e["option"]) for e in enlisted["brief_envelopes"]],
-                        [("s3", "fast", None)],
+                        [("ss3", "fast", None)],
                     )
                     audit = self._audit(started["swarm_id"])
                     s, e = audit["swarm_start"], audit["enlist"]
                     self.assertEqual(
                         (s["member_models"], s["member_models_effective"], s["members"], s["options"]),
-                        ("auto", "subagents", ["s1", "s2"], [None, None]),
+                        ("auto", "subagents", ["ss1", "ss2"], [None, None]),
                     )
                     self.assertEqual(
                         (e["member_models"], e["member_models_effective"], e["members"], e["options"]),
-                        ("auto", "subagents", ["s3"], [None]),
+                        ("auto", "subagents", ["ss3"], [None]),
                     )
                 finally:
                     self.assertTrue(self._admin({"action": "close"})["ok"])
@@ -373,7 +387,7 @@ class TestMemberModelsAdmin(PluginTestCase):
     def test_auto_live_backend_switch_between_waves_preserves_history(self) -> None:
         self._clear_member_models()
         self.ctx.config["delegation"] = _m1()
-        wave1 = self._start([_scout("w1", option="fast")], title="Switch")
+        wave1 = self._start([_scout("ww1", option="fast")], title="Switch")
         self.assertEqual(
             wave1["notes"],
             [
@@ -386,14 +400,14 @@ class TestMemberModelsAdmin(PluginTestCase):
 
         # Switch delegation.backend off model_map before Wave 2 enlist.
         self.ctx.config["delegation"] = {"backend": "default"}
-        wave2 = self._enlist([_scout("w2", option="fast")])
-        self.assertEqual((wave2["warnings"], wave2["notes"]), ([], []))
+        wave2 = self._enlist([_scout("ww2", option="fast")])
+        self.assertEqual((without_thread_warnings(wave2["warnings"]), wave2["notes"]), ([_no_job("ww2")], []))
         self.assertIsNone(wave2["brief_envelopes"][0]["option"])
 
         # Switch back to model_map with a different default route before Wave 3 enlist.
         self.ctx.config["delegation"] = _model_map("fast", [_opt("fast", "fast-m"), _opt("review", "rev-m")])
-        wave3 = self._enlist([_scout("w3", option="review")])
-        self.assertEqual(wave3["warnings"], [])
+        wave3 = self._enlist([_scout("ww3", option="review")])
+        self.assertEqual(without_thread_warnings(wave3["warnings"]), [])
         self.assertEqual(
             wave3["notes"],
             [
@@ -416,7 +430,7 @@ class TestMemberModelsAdmin(PluginTestCase):
                 starts[0]["members"],
                 starts[0]["options"],
             ),
-            ("auto", "routes", ["w1"], ["fast"]),
+            ("auto", "routes", ["ww1"], ["fast"]),
         )
         self.assertEqual(
             (
@@ -425,7 +439,7 @@ class TestMemberModelsAdmin(PluginTestCase):
                 enlists[0]["members"],
                 enlists[0]["options"],
             ),
-            ("auto", "subagents", ["w2"], [None]),
+            ("auto", "subagents", ["ww2"], [None]),
         )
         self.assertEqual(
             (
@@ -434,7 +448,7 @@ class TestMemberModelsAdmin(PluginTestCase):
                 enlists[1]["members"],
                 enlists[1]["options"],
             ),
-            ("auto", "routes", ["w3"], ["review"]),
+            ("auto", "routes", ["ww3"], ["review"]),
         )
 
     def test_auto_unset_model_map_two_member_fitted_and_unknown_flow(self) -> None:
@@ -464,7 +478,7 @@ class TestMemberModelsAdmin(PluginTestCase):
         )
         for env in started["brief_envelopes"]:
             self.assertIn(f"[swarm:{started['swarm_id']} member:{env['member']}]", env["header"])
-        status = self._admin({"action": "status"})
+        status = self._admin({"action": "status", "detail": "full"})
         self.assertTrue(status["ok"], status)
         self.assertEqual(status["config"]["member_models"], "auto")
         self.assertTrue({"fitted", "fallback"} <= {m["name"] for m in status["roster"]})

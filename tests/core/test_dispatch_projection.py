@@ -74,7 +74,12 @@ class TestDispatchProjection(_BoardCase):
         self.assertEqual(self.row_fields("impl-2"), ("done", "member_killed", None, None, None))
         self.assertEqual(self.dispatch_map()["impl-2"], "missing")
         self.bind("impl-1", "sa-1", "cs-1")
-        self.board.record_lead_child(parent_session_id="lead-1", subagent_id="sa-3", child_session_id="cs-3")
+        self.board.record_lead_child(
+            parent_session_id="lead-1",
+            subagent_id="sa-3",
+            child_session_id="cs-3",
+            marker=(self.swarm.id, "impl-3"),
+        )
         self.checkin("impl-3", "sa-3", "cs-3")
         self.assertEqual((self.dispatch_map()["impl-1"], self.dispatch_map()["impl-3"]), ("bound", "bound"))
         self.board.finish_member_run("cs-1")
@@ -150,8 +155,12 @@ class TestDispatchProjection(_BoardCase):
         md = MemberDispatch
         self.board.enlist_members(self.swarm.id, (MemberSpec(name="impl-4", role="worker"),))
         self.record(md("impl-1", "sa-1", "del-1"), md("impl-2", "sa-2", "del-2"), md("impl-3", None))
-        for sa in ("sa-1", "sa-2", "sa-free", "sa-4"):
+        for sa in ("sa-1", "sa-2", "sa-free"):
             self.board.record_lead_child(parent_session_id="lead-1", subagent_id=sa)
+        for sa, slot in (("sa-3", "impl-3"), ("sa-4", "impl-4")):
+            self.board.record_lead_child(
+                parent_session_id="lead-1", subagent_id=sa, marker=(self.swarm.id, slot)
+            )
         self.assertEqual(
             self.checkin_err("impl-1", "sa-2", "cs-2"),
             f"Member 'impl-1' was dispatched to another subagent; check in to your assigned slot with "
@@ -165,7 +174,7 @@ class TestDispatchProjection(_BoardCase):
         self.board.finish_member_run("cs-1")
         self.checkin("impl-1", "sa-1", "cs-1b")
         self.assertEqual(self.run_dels("impl-1"), ["del-1", None])
-        self.checkin("impl-3", "sa-free", "cs-free")
+        self.checkin("impl-3", "sa-3", "cs-3")
         self.assertEqual((self.dispatch_map()["impl-3"], self.run_dels("impl-3")), ("bound", [None]))
         self.assertIn(
             "was not started directly by this Swarm's Lead", self.checkin_err("impl-4", "sa-stranger")

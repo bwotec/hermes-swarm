@@ -109,12 +109,12 @@ async function open(language, swarmRuns = runs()) {
 /** The retired Member's Run with a recorded model and effort. */
 const retiredRunsWithEffort = () =>
   runs().map((r) =>
-    r.subagent_id === 'sa-gone' ? { ...r, model: 'model-gamma', provider: 'provider-three', reasoning_effort: 'high' } : r,
+    r.subagent_id === 'sa-gone' ? run(r.member, { ...r, model: 'model-gamma', provider: 'provider-three', reasoning_effort: 'high' }) : r,
   )
 
-for (const [language, route, provider, effort, retiredLabel] of [
-  ['en', 'Route: general', 'Provider:', 'Effort:', 'Retired'],
-  ['pt-BR', 'Rota: general', 'Provedor:', 'Esforço:', 'Encerrado'],
+for (const [language, route, provider, effort, retiredLabel, said] of [
+  ['en', 'Route: general', 'Provider:', 'Effort:', 'Retired', 'Hermes reported'],
+  ['pt-BR', 'Rota: general', 'Provedor:', 'Esforço:', 'Encerrado', 'O Hermes informou'],
 ]) {
   test(`${language}: the stamp is the line after the name, left-aligned, in Route · model · effort · Runs · #seq order`, async () => {
     const { pane } = await open(language)
@@ -125,7 +125,7 @@ for (const [language, route, provider, effort, retiredLabel] of [
     assert.equal(textOf(row.querySelector('[data-member-effort]')), 'high')
     // The provider stays in the model tooltip and never enters the stamp line.
     const tip = row.querySelector('[data-member-model]')?.closest('[data-tip]')?.getAttribute('data-tip') ?? null
-    assert.equal(tip, `model-alpha · ${provider} provider-one · ${effort} high`)
+    assert.equal(tip, `${said} model-alpha · ${provider} provider-one · ${effort} high`)
     assert.equal(textOf(stampOf(row)).includes('provider-one'), false, 'provider is not in the stamp')
   })
 
@@ -161,22 +161,21 @@ for (const [language, route, provider, effort, retiredLabel] of [
     assert.equal(textOf(stampOf(row)), `${route} · model-gamma · 1 Run · #3`)
     // The effort stays in the model tooltip.
     const tip = row.querySelector('[data-member-model]')?.closest('[data-tip]')?.getAttribute('data-tip') ?? null
-    assert.equal(tip, `model-gamma · ${provider} provider-three · ${effort} high`)
+    assert.equal(tip, `${said} model-gamma · ${provider} provider-three · ${effort} high`)
   })
 }
 
-test('the Lead row keeps its content: no route, model or effort, #seq after the state in the head', async () => {
+test('the Lead row keeps its content: no route, model or effort, #seq on the stamp line under the name', async () => {
   const { pane } = await open('en')
   const lead = memberRow(pane, 'coordinator')
   const head = headOf(lead)
   for (const sel of ['[data-member-route]', '[data-member-model]', '[data-member-effort]']) {
     assert.equal(absent(lead, sel), true, `Lead omits ${sel}`)
   }
-  // Lead content and its order relative to the name stay as on the base: name, state, then #seq in the head.
-  assert.equal(textOf(head), '@coordinator Lead · Working #2')
+  // The head keeps the name and the state; the Lead's #seq is on its own stamp line, like a worker's.
+  assert.equal(textOf(head), 'Coordinator @coordinator Lead · Working')
   assert.deepEqual(stampKinds(stampOf(lead)), ['seq'])
-  assert.equal(head.contains(stampOf(lead)), true, 'Lead #seq stays in the head line')
-  assert.equal(head.nextElementSibling?.hasAttribute('data-member-stamp') ?? false, false, 'no stamp line under the Lead name')
+  assert.deepEqual(stampLine(lead), LEFT_LINE)
   assert.equal(lead.querySelector('[data-member-control="last-post"]')?.getAttribute('aria-label'), 'Last post #2')
 })
 

@@ -5,7 +5,7 @@ import { act, button, cleanup, click, member, openPane, settle, setup, textOf } 
 
 afterEach(cleanup)
 
-const TAB_KEYS = ['overview', 'board', 'members', 'graph', 'history']
+const TAB_KEYS = ['overview', 'board', 'decisions', 'members', 'graph', 'history']
 const roster = (n) => [member('coordinator', { role: 'coordinator' }), ...Array.from({ length: n }, (_, i) => member(`impl-${i + 1}`))]
 const posts = (n) => Array.from({ length: n }, (_, i) => ({ author: 'coordinator', text: `post ${i + 1}` }))
 const tabEl = (pane, key) => pane.querySelector(`[role="tab"][data-tab="${key}"]`)
@@ -89,7 +89,7 @@ test('Board and Members count names cover plural, singular and zero in en and pt
     assert.equal(boardTab.getAttribute('aria-label'), boardLabel, `${language}: Board aria-label (${postCount})`)
     assert.equal(textOf(membersTab), `${membersWord} ${workerCount}`, `${language}: visible Members text`)
     assert.equal(membersTab.getAttribute('aria-label'), membersLabel, `${language}: Members aria-label (${workerCount})`)
-    for (const key of ['overview', 'graph', 'history']) {
+    for (const key of ['overview', 'decisions', 'graph', 'history']) {
       assert.equal(tabEl(pane, key).getAttribute('aria-label'), null, `${language}: ${key} omits count aria-label`)
       assert.doesNotMatch(textOf(tabEl(pane, key)), /\d|post|slot|vaga|lead/i, `${language}: ${key} has no count words`)
     }
@@ -97,7 +97,7 @@ test('Board and Members count names cover plural, singular and zero in en and pt
   }
 })
 
-test('all five tabs carry distinct aria-controls ids and selecting each renders its labelled tabpanel', async () => {
+test('all six tabs carry distinct aria-controls ids and selecting each renders its labelled tabpanel', async () => {
   const { pane } = await openSwarm()
   const ids = TAB_KEYS.map((key) => tabEl(pane, key)?.getAttribute('id') ?? '')
   const controls = TAB_KEYS.map((key) => tabEl(pane, key)?.getAttribute('aria-controls') ?? '')
@@ -138,14 +138,17 @@ test('first load marks the active tabpanel busy with a status line until the fir
     try {
       assert.equal(detail.held(), 1, `${language}: first detail GET is held`)
       const loadingPanel = assertActivePanel(pane, 'overview', `${language} loading`)
-      assert.equal(loadingPanel.getAttribute('aria-busy'), 'true', `${language}: loading panel has aria-busy="true"`)
+      const busy = loadingPanel.querySelector('[aria-busy="true"]')
+      assert.equal(busy !== null, true, `${language}: the loading region inside the panel has aria-busy="true"`)
       const statuses = [...loadingPanel.querySelectorAll('[role="status"]')]
       assert.equal(statuses.length, 1, `${language}: one status element inside loading panel`)
+      assert.equal(busy.contains(statuses[0]) || statuses[0].closest('[aria-busy="true"]') !== null, false, `${language}: the status sits outside the busy region`)
       assert.equal(textOf(statuses[0]), loadingText, `${language}: loading status text`)
       assert.equal(statuses[0].getAttribute('aria-live'), null, `${language}: loading status omits explicit aria-live`)
       await detail.release(inFlight)
       const loadedPanel = assertActivePanel(pane, 'overview', `${language} loaded`)
       assert.equal(loadedPanel.getAttribute('aria-busy'), null, `${language}: aria-busy cleared after first load`)
+      assert.equal(loadedPanel.querySelector('[aria-busy="true"]') === null, true, `${language}: no busy region left after first load`)
       const remaining = [...loadedPanel.querySelectorAll('[role="status"]')].map(textOf)
       assert.equal(remaining.includes(loadingText), false, `${language}: loading status removed after first load`)
       assert.equal(textOf(loadedPanel).includes(loadingText), false, `${language}: loading text gone after first load`)

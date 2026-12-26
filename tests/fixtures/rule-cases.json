@@ -1,0 +1,1318 @@
+{
+  "about": [
+    "What a Swarm shows after a short story. tests/api/test_rule_cases.py plays each story on the real engine; tests/desktop/rule-cases.test.mjs opens the pane on the answers of tests/fixtures/rule-answers.json, which the engine gave.",
+    "The expected values are written by hand from the document in `from`, never copied from the output of the code. Only the answers are recorded: python3 -m tests.rule_cases writes them again. A decision, design or plan without a path is with the plans of the project, outside the repository.",
+    "steps: [second, verb, ...]. Posts are numbered from 1; the brief of a Member comes first. now: the second of the reading, or the last step.",
+    "members: the state of every Member but the Lead, with the reason, the verdict and whom it waits for. words: what an answer without states shows.",
+    "threads: title, state and [owner, state] of each task, with a list for several owners. The ant of a Member shows a task that `plan` gives to it by exact name, or none. reach: how many posts to everyone reached a Member, which are as many unread ones unless `unread` has a wanted difference. open_decisions: how many wait for the operator.",
+    "replay: a wanted difference of Replay at the last post, with its reason from `reasons`. Without an entry Replay says the same as the live view. no_owner and failed are the same for the pane.",
+    "open: a part that no document settles. It has no expected value, and the test only compares the two sides."
+  ],
+  "reasons": {
+    "rests": "Replay knows not enlisted, working, resting, done with its verdict, and retired. Every other live state rests there.",
+    "by the posts": "Before its first Run a Member takes its state in Replay from the posts: one that a post named less than 45 minutes ago works.",
+    "after the last post": "Replay ends with the last post, so what came after it, as a Run or an enlist, is only live.",
+    "no owner": "docs/plan-shape.md: the pane shows a task without an owner as No owner. In the state of its thread it counts as queued. A list of several names, none of them on the roster, stays queued: its row names them.",
+    "failed": "docs/operations.md: the engine keeps the state of a Member whose Run failed and sends the kind of the failure; the pane shows Failed in place of the state and the wait.",
+    "first Wave": "docs/operations.md: the first Wave reads the whole Board, so a post from before its enlist is unread for it. The map shows whom a post reached when it was written."
+  },
+  "cases": [
+    {
+      "rule": "markers", "case": "a wrapped marker after the names delivers",
+      "from": "skills/worker/SKILL.md, step 5, and the table of opening markers",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "@coordinator, **[done]** the list is ready."],
+        [10, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}}
+        }
+      }
+    },
+    {
+      "rule": "markers", "case": "a marker inside a code block is an example",
+      "from": "The table of opening markers",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "```\n[done] the list is ready.\n```"],
+        [10, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "stopped_without_done"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "markers", "case": "a marker on a later line is not the opening one",
+      "from": "The table of opening markers",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "Half of the list is ready.\n[done] comes next."],
+        [10, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "stopped_without_done"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "markers", "case": "an ordinary post after the delivery takes it back",
+      "from": "skills/worker/SKILL.md, step 5: post [done] as the last post of the Run",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [20, "post", "coder-1", "One more line is missing."],
+        [20, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "stopped_without_done"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "markers", "case": "a continue in the second of the delivery keeps it",
+      "from": "Plan of Replay: a [done] and a Run that starts in the same second keep the Member done",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [10, "run", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}, "run_open": true}
+        }
+      }
+    },
+    {
+      "rule": "markers", "case": "a continue one second later ends the delivery",
+      "from": "skills/worker/SKILL.md, When you are resumed: the earlier [done] no longer counts",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [11, "run", "coder-1"],
+        [20, "post", "coordinator", "The next part is open."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "working"}
+        }
+      }
+    },
+    {
+      "rule": "markers", "case": "a continue after the last post is not in Replay yet",
+      "from": ".hermes/skills/verify-swarm-board/features/replay.md: Replay shows the Swarm as it was after that post",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [11, "run", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "working"}
+        },
+        "replay": {"coder-1": ["awaiting_verdict", "after the last post"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a delivery waits for the verifier that its brief names",
+      "from": "Design of the Member states: a brief that mentions both links them",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "queued"}
+        },
+        "replay": {"rev-1": ["working", "by the posts"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "the linked verifier accepts",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "accepted", "verdict": {"kind": "accepted", "seq": 3, "by": ["rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a REJECT replaces the ACCEPT before it",
+      "from": "Owner decision on the Member states: any REJECT wins",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"],
+        [30, "run", "rev-1"],
+        [30, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [30, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 4, "by": ["rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT without a new delivery does not replace a REJECT",
+      "from": "Owner decision on the Member states: any REJECT wins",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [20, "stop", "rev-1"],
+        [30, "run", "rev-1"],
+        [30, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [30, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 3, "by": ["rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT of the next delivery replaces a REJECT",
+      "from": "Design of the Member states: only verdicts after the current [done] count",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [20, "stop", "rev-1"],
+        [30, "run", "coder-1"],
+        [40, "post", "coder-1", "[done] the list is sorted."],
+        [40, "stop", "coder-1"],
+        [50, "run", "rev-1"],
+        [50, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [50, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "accepted", "verdict": {"kind": "accepted", "seq": 5, "by": ["rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "one of two linked verifiers accepted",
+      "from": "Owner decision on the Member states: accepted only when every linked verifier accepted",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"},
+        {"name": "rev-2", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [0, "run", "rev-2"],
+        [5, "post", "rev-2", "@coder-1 I start with the tests."],
+        [5, "stop", "rev-2"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-2"], "verdict": {"kind": "none", "seq": null, "by": ["rev-1"], "pending": ["rev-2"]}},
+          "rev-1": {"state": "done"},
+          "rev-2": {"state": "must_act", "reason": "stopped_without_done"}
+        },
+        "replay": {"rev-2": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "one verifier accepts and the other rejects",
+      "from": "Owner decision on the Member states: any REJECT wins",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"},
+        {"name": "rev-2", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [0, "run", "rev-2"],
+        [5, "post", "rev-2", "@coder-1 I start with the tests."],
+        [5, "stop", "rev-2"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"],
+        [30, "run", "rev-2"],
+        [30, "post", "rev-2", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [30, "stop", "rev-2"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 5, "by": ["rev-1", "rev-2"], "pending": []}},
+          "rev-1": {"state": "done"},
+          "rev-2": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a verdict without [done] does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap: only [done] posts by a verifier count",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "@coordinator so far\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "must_act"}
+        },
+        "replay": {"rev-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a verdict inside a code block does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap: lines inside fenced code blocks are ignored",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coder-1 the form is:\n```\nREJECT @coder-1 ac-1\n```"],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a verdict inside prose does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap: a verdict inside prose counts nothing",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] I would REJECT @coder-1 for ac-1."],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "the Lead accepts a delivery that no verifier is linked to",
+      "from": "Owner decision on the Member states: a verdict of the Lead counts for the state",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "post", "coordinator", "ACCEPT @coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "accepted", "verdict": {"kind": "accepted", "seq": 2, "by": ["coordinator"], "pending": []}}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "the Lead accepts before the linked verifier",
+      "from": "Owner decision on the Member states: accepted only when every linked verifier accepted",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "post", "coordinator", "ACCEPT @coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": ["coordinator"], "pending": ["rev-1"]}},
+          "rev-1": {"state": "queued"}
+        },
+        "replay": {"rev-1": ["working", "by the posts"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT by a scout does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap: only posts by a Member with role verifier count",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "scout-1", "role": "scout", "route": "research"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "scout-1"],
+        [20, "post", "scout-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "scout-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}},
+          "scout-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a delivery of a scout is final until the Lead rejects it",
+      "from": "Design of the Member states: rows 3 and 4",
+      "members": [
+        {"name": "scout-1", "role": "scout", "route": "research"},
+        {"name": "scout-2", "role": "scout", "route": "research"}
+      ],
+      "steps": [
+        [0, "run", "scout-1"],
+        [0, "run", "scout-2"],
+        [10, "post", "scout-1", "[done] three sources."],
+        [10, "stop", "scout-1"],
+        [10, "post", "scout-2", "[done] two sources."],
+        [10, "stop", "scout-2"],
+        [20, "post", "coordinator", "REJECT @scout-1 sources"]
+      ],
+      "expect": {
+        "members": {
+          "scout-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 3, "by": ["coordinator"], "pending": []}},
+          "scout-2": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT of a check that began before the delivery does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "run", "coder-1"],
+        [40, "post", "coder-1", "[done] the list is sorted."],
+        [40, "stop", "coder-1"],
+        [50, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [50, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a REJECT of a check that began before the delivery does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "run", "coder-1"],
+        [40, "post", "coder-1", "[done] the list is sorted."],
+        [40, "stop", "coder-1"],
+        [50, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [50, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a verifier that is continued after the new delivery judges it",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "run", "coder-1"],
+        [40, "post", "coder-1", "[done] the list is sorted."],
+        [40, "stop", "coder-1"],
+        [50, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [50, "stop", "rev-1"],
+        [60, "run", "rev-1"],
+        [70, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [70, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "accepted", "verdict": {"kind": "accepted", "seq": 5, "by": ["rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT of a check that began in the second of the delivery does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [10, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": ["rev-1"]}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a REJECT of a check that began in the second of the delivery counts",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [10, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [20, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 3, "by": ["rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT of a check that began before a continued Run without a post does not count",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "run", "coder-1"],
+        [40, "stop", "coder-1"],
+        [50, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [50, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-1"]},
+          "rev-1": {"state": "done"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT of the Lead settles the REJECT of a verifier",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [30, "stop", "rev-1"],
+        [40, "post", "coordinator", "ACCEPT @coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "accepted", "verdict": {"kind": "accepted", "seq": 4, "by": ["coordinator", "rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a REJECT after the ACCEPT of the Lead calls again",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [30, "stop", "rev-1"],
+        [40, "post", "coordinator", "ACCEPT @coder-1"],
+        [50, "run", "rev-1"],
+        [60, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [60, "stop", "rev-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 5, "by": ["coordinator", "rev-1"], "pending": []}},
+          "rev-1": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an ACCEPT of another verifier does not settle a REJECT",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 and @rev-2 check it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"},
+        {"name": "rev-2", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [30, "stop", "rev-1"],
+        [40, "run", "rev-2"],
+        [50, "post", "rev-2", "[done] @coordinator\nACCEPT @coder-1"],
+        [50, "stop", "rev-2"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "rejected", "verdict": {"kind": "rejected", "seq": 3, "by": ["rev-1", "rev-2"], "pending": []}},
+          "rev-1": {"state": "done"},
+          "rev-2": {"state": "done"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "the Lead settles a REJECT before the other linked verifier has judged",
+      "from": "docs/operations.md, Verdicts and the Reject cap",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 and @rev-2 check it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"},
+        {"name": "rev-2", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [30, "post", "rev-1", "[done] @coordinator\nREJECT @coder-1 ac-1"],
+        [30, "stop", "rev-1"],
+        [40, "post", "coordinator", "ACCEPT @coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["rev-2"], "verdict": {"kind": "none", "seq": null, "by": ["coordinator", "rev-1"], "pending": ["rev-2"]}},
+          "rev-2": {"state": "queued"},
+          "rev-1": {"state": "done"}
+        },
+        "replay": {"rev-2": ["working", "by the posts"]}
+      }
+    },
+    {
+      "rule": "verdicts", "case": "a retired verifier owes no verdict",
+      "from": "Design of the Member states: linked verifiers that are not killed",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "retire", "rev-1"],
+        [20, "post", "coordinator", "One reviewer left."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}},
+          "rev-1": {"state": "retired"}
+        }
+      }
+    },
+    {
+      "rule": "verdicts", "case": "an engine from before the states and the verdict list",
+      "from": "Design of the Member states: older payloads keep the words of the status",
+      "members": [
+        {"name": "coder-1", "route": "code", "brief": "Build the list. @rev-1 checks it."},
+        {"name": "rev-1", "role": "verifier", "route": "review"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "run", "rev-1"],
+        [20, "post", "rev-1", "[done] @coordinator\nACCEPT @coder-1"],
+        [20, "stop", "rev-1"]
+      ],
+      "without": ["state", "state_reason", "verdict", "verdicts"],
+      "expect": {
+        "members": {
+          "coder-1": {"words": "Done"},
+          "rev-1": {"words": "Done"}
+        }
+      }
+    },
+    {
+      "rule": "waits", "case": "a question waits for the Member that it names",
+      "from": "Design of the Member states: the live Mentions of the question, else the Lead",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "scout-1", "role": "scout", "route": "research"},
+        {"name": "scout-2", "role": "scout", "route": "research"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "@scout-1 which format do they use?"],
+        [10, "stop", "coder-1"]
+      ],
+      "now": 610,
+      "expect": {
+        "members": {
+          "coder-1": {"state": "waiting", "waiting_on": ["scout-1"]},
+          "scout-1": {"state": "queued"},
+          "scout-2": {"state": "queued"}
+        },
+        "replay": {"coder-1": ["resting", "rests"], "scout-1": ["working", "by the posts"], "scout-2": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "waits", "case": "a question that names nobody waits for the Lead",
+      "from": "Design of the Member states: the live Mentions of the question, else the Lead",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "Which format do we use?"],
+        [10, "stop", "coder-1"]
+      ],
+      "now": 610,
+      "expect": {
+        "members": {
+          "coder-1": {"state": "waiting", "waiting_on": ["coordinator"]}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "waits", "case": "a question younger than the Stall window is a stop without a delivery",
+      "from": "README.md: the Stall window also sets the wait for unanswered questions",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "Which format do we use?"],
+        [10, "stop", "coder-1"]
+      ],
+      "now": 609,
+      "expect": {
+        "members": {
+          "coder-1": {"state": "must_act", "reason": "stopped_without_done"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "waits", "case": "a checkpoint waits for the Members that it names",
+      "from": "Design of the Member states: the live Mentions of the checkpoint, else the Lead",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "scout-1", "role": "scout", "route": "research"},
+        {"name": "scout-2", "role": "scout", "route": "research"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[checkpoint] @scout-1 @scout-2 half of the list is ready."],
+        [10, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "waiting", "waiting_on": ["scout-1", "scout-2"]},
+          "scout-1": {"state": "queued"},
+          "scout-2": {"state": "queued"}
+        },
+        "replay": {"coder-1": ["resting", "rests"], "scout-1": ["working", "by the posts"], "scout-2": ["working", "by the posts"]}
+      }
+    },
+    {
+      "rule": "waits", "case": "a checkpoint does not wait for a retired Member",
+      "from": "Design of the Member states: killed targets are dropped",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "scout-1", "role": "scout", "route": "research"},
+        {"name": "scout-2", "role": "scout", "route": "research"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[checkpoint] @scout-1 @scout-2 half of the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "retire", "scout-1"],
+        [20, "post", "coordinator", "One scout left."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "waiting", "waiting_on": ["scout-2"]},
+          "scout-1": {"state": "retired"},
+          "scout-2": {"state": "queued"}
+        },
+        "replay": {"coder-1": ["resting", "rests"], "scout-2": ["working", "by the posts"]}
+      }
+    },
+    {
+      "rule": "waits", "case": "a checkpoint whose names all retired waits for the Lead",
+      "from": "Design of the Member states: killed targets are dropped before the Lead fallback",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "scout-1", "role": "scout", "route": "research"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[checkpoint] @scout-1 half of the list is ready."],
+        [10, "stop", "coder-1"],
+        [20, "retire", "scout-1"],
+        [20, "post", "coordinator", "No scout left."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "waiting", "waiting_on": ["coordinator"]},
+          "scout-1": {"state": "retired"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]}
+      }
+    },
+    {
+      "rule": "failures", "case": "a delivery posted in the Run that failed stands",
+      "from": "docs/operations.md, A Member that fails",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1", "failed"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}}
+        }
+      }
+    },
+    {
+      "rule": "failures", "case": "a failure takes the place of what the Member waits for",
+      "from": "docs/operations.md, A Member that fails",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[checkpoint] half of the list."],
+        [10, "stop", "coder-1", "failed"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "waiting", "waiting_on": ["coordinator"], "failure": "unknown"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]},
+        "failed": {"coder-1": ["Failed · unknown cause", "failed"]}
+      }
+    },
+    {
+      "rule": "decisions", "case": "an open Decision waits for the operator",
+      "from": "GLOSSARY.md, Your call",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [0, "ask"]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 2
+      }
+    },
+    {
+      "rule": "decisions", "case": "a request for context hands the Decision to the Lead",
+      "from": "docs/operations.md: a Decision that waits for context or for a check is the Lead's turn",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [0, "ask"],
+        [10, "context", 1]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 1
+      }
+    },
+    {
+      "rule": "decisions", "case": "a revision ends the request for context",
+      "from": "GLOSSARY.md, Request for context: the next revision ends it",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [10, "context", 1],
+        [20, "revise", 1]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 1
+      }
+    },
+    {
+      "rule": "decisions", "case": "a check hands the Decision to the Lead",
+      "from": "docs/operations.md: a Decision that waits for context or for a check is the Lead's turn",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [10, "check", 1]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 0
+      }
+    },
+    {
+      "rule": "decisions", "case": "a check that says it still holds gives it back",
+      "from": "docs/operations.md: a Decision that waits for context or for a check is the Lead's turn",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [10, "check", 1],
+        [20, "holds", 1]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 1
+      }
+    },
+    {
+      "rule": "decisions", "case": "a request for context stays when only the check is over",
+      "from": "docs/operations.md: a Decision that waits for context or for a check is the Lead's turn",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [10, "context", 1],
+        [11, "check", 1],
+        [20, "holds", 1]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 0
+      }
+    },
+    {
+      "rule": "decisions", "case": "an answered and a withdrawn Decision wait for nobody",
+      "from": "GLOSSARY.md, Decision",
+      "members": [],
+      "steps": [
+        [0, "ask"],
+        [0, "ask"],
+        [0, "ask"],
+        [10, "answer", 1],
+        [20, "withdraw", 2]
+      ],
+      "expect": {
+        "members": {},
+        "open_decisions": 1
+      }
+    },
+    {
+      "rule": "tasks", "case": "a task has the state of its owner, and a thread the state of its tasks",
+      "from": "docs/plan-shape.md, Ownership and derived state",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "coder-2", "route": "code"},
+        {"name": "coder-3", "route": "code"},
+        {"name": "coder-4", "route": "code"},
+        {"name": "coder-5", "route": "code"},
+        {"name": "coder-6"}
+      ],
+      "plan": {"threads": [
+        {"title": "Read", "tasks": [{"title": "Read it", "owner": "coder-1"}]},
+        {"title": "Sort", "tasks": [{"title": "Sort it", "owner": "coder-2"}, {"title": "Name it", "owner": "coder-1"}]},
+        {"title": "Print", "tasks": [{"title": "Print it", "owner": "coder-3"}, {"title": "Fold it", "owner": "coder-6"}]},
+        {"title": "Ask", "tasks": [{"title": "Ask it", "owner": "coder-4"}, {"title": "Note it", "owner": "coder-5"}]},
+        {"title": "Write", "tasks": [{"title": "Write it", "owner": "coder-5"}, {"title": "Check it", "owner": "coder-3"}]},
+        {"title": "Send", "tasks": [{"title": "Send it", "owner": "coder-6"}, {"title": "Pack it", "owner": "coder-1"}]}
+      ]},
+      "steps": [
+        [0, "run", "coder-1"],
+        [0, "run", "coder-2"],
+        [0, "run", "coder-3"],
+        [0, "run", "coder-4"],
+        [0, "run", "coder-5"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [10, "post", "coder-2", "[checkpoint] half of it."],
+        [10, "stop", "coder-2"],
+        [10, "post", "coder-3", "I stop here."],
+        [10, "stop", "coder-3"],
+        [10, "post", "coder-4", "Stopped. More tomorrow."],
+        [10, "stop", "coder-4"],
+        [20, "post", "coordinator", "@coder-4 what is missing?"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}},
+          "coder-2": {"state": "waiting", "waiting_on": ["coordinator"]},
+          "coder-3": {"state": "must_act", "reason": "stopped_without_done"},
+          "coder-4": {"state": "must_act"},
+          "coder-5": {"state": "working"},
+          "coder-6": {"state": "queued"}
+        },
+        "replay": {"coder-2": ["resting", "rests"], "coder-3": ["resting", "rests"], "coder-4": ["resting", "rests"], "coder-6": ["resting", "rests"]},
+        "threads": [
+          ["Read", "done", [["coder-1", "done"]]],
+          ["Sort", "moving", [["coder-2", "review"], ["coder-1", "done"]]],
+          ["Print", "stopped", [["coder-3", "idle"], ["coder-6", "queued"]]],
+          ["Ask", "needs_attention", [["coder-4", "needs_attention"], ["coder-5", "working"]]],
+          ["Write", "moving", [["coder-5", "working"], ["coder-3", "idle"]]],
+          ["Send", "queued", [["coder-6", "queued"], ["coder-1", "done"]]]
+        ]
+      }
+    },
+    {
+      "rule": "tasks", "case": "an owner that no Member has by exact name leaves the task without an owner",
+      "from": "docs/plan-shape.md, Ownership and derived state",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "coder-2", "route": "code"}
+      ],
+      "plan": {"threads": [
+        {"title": "Names", "tasks": [{"title": "With the sign", "owner": "@coder-1"}, {"title": "Another case", "owner": "Coder-1"}, {"title": "A prefix", "owner": "coder"}, {"title": "Nobody", "owner": "ghost"}, {"title": "None"}]},
+        {"title": "Half", "tasks": [{"title": "Ready", "owner": "coder-1"}, {"title": "Open", "owner": "ghost"}]}
+      ]},
+      "steps": [
+        [0, "run", "coder-1"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}},
+          "coder-2": {"state": "queued"}
+        },
+        "replay": {"coder-2": ["resting", "rests"]},
+        "threads": [
+          ["Names", "queued", [[null, "queued"], [null, "queued"], [null, "queued"], [null, "queued"], [null, "queued"]]],
+          ["Half", "queued", [["coder-1", "done"], [null, "queued"]]]
+        ],
+        "no_owner": ["unassigned", "no owner"]
+      }
+    },
+    {
+      "rule": "tasks", "case": "a task with several owners is done when each of them has delivered",
+      "from": "docs/plan-shape.md, Several owners",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "coder-2", "route": "code"},
+        {"name": "coder-3", "route": "code"},
+        {"name": "coder-4", "route": "code"},
+        {"name": "coder-5", "route": "code"},
+        {"name": "coder-6"},
+        {"name": "coder-7"}
+      ],
+      "plan": {"threads": [
+        {"title": "Both ready", "tasks": [{"title": "Print it", "owner": ["coder-1", "coder-7"]}]},
+        {"title": "One left", "tasks": [{"title": "Write it", "owner": ["coder-1", "coder-2"]}, {"title": "Ask it", "owner": ["coder-1", "coder-3"]}]},
+        {"title": "Help", "tasks": [{"title": "Sort it", "owner": ["coder-2", "coder-4", "coder-3"]}, {"title": "Fold it", "owner": ["coder-3", "coder-2"]}]},
+        {"title": "Stopped", "tasks": [{"title": "Pack it", "owner": ["coder-1", "coder-5", "coder-6"]}]},
+        {"title": "Later", "tasks": [{"title": "Send it", "owner": ["coder-1", "coder-6"]}]},
+        {"title": "Names", "tasks": [{"title": "Twice", "owner": ["coder-1", "coder-1"]}, {"title": "One in a list", "owner": ["coder-7"]}]},
+        {"title": "Unknown", "tasks": [{"title": "Half known", "owner": ["coder-1", "ghost"]}, {"title": "All unknown", "owner": ["ghost", "@coder-1"]}, {"title": "Empty", "owner": []}, {"title": "Not names", "owner": [7, null, "coder-1"]}]}
+      ]},
+      "steps": [
+        [0, "run", "coder-1"],
+        [0, "run", "coder-2"],
+        [0, "run", "coder-3"],
+        [0, "run", "coder-4"],
+        [0, "run", "coder-5"],
+        [0, "run", "coder-7"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [10, "post", "coder-3", "[checkpoint] half of it."],
+        [10, "stop", "coder-3"],
+        [10, "post", "coder-4", "Stopped. More tomorrow."],
+        [10, "stop", "coder-4"],
+        [10, "post", "coder-5", "I stop here."],
+        [10, "stop", "coder-5"],
+        [10, "post", "coder-7", "[done] the page is ready."],
+        [10, "stop", "coder-7"],
+        [20, "post", "coordinator", "@coder-4 what is missing?"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}},
+          "coder-2": {"state": "working"},
+          "coder-3": {"state": "waiting", "waiting_on": ["coordinator"]},
+          "coder-4": {"state": "must_act"},
+          "coder-5": {"state": "must_act", "reason": "stopped_without_done"},
+          "coder-6": {"state": "queued"},
+          "coder-7": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}}
+        },
+        "replay": {"coder-3": ["resting", "rests"], "coder-4": ["resting", "rests"], "coder-5": ["resting", "rests"], "coder-6": ["resting", "rests"]},
+        "threads": [
+          ["Both ready", "done", [[["coder-1", "coder-7"], "done"]]],
+          ["One left", "moving", [[["coder-1", "coder-2"], "working"], [["coder-1", "coder-3"], "review"]]],
+          ["Help", "needs_attention", [[["coder-2", "coder-4", "coder-3"], "needs_attention"], [["coder-3", "coder-2"], "working"]]],
+          ["Stopped", "stopped", [[["coder-1", "coder-5", "coder-6"], "idle"]]],
+          ["Later", "queued", [[["coder-1", "coder-6"], "queued"]]],
+          ["Names", "done", [["coder-1", "done"], ["coder-7", "done"]]],
+          ["Unknown", "queued", [["coder-1", "queued"], [null, "queued"], [null, "queued"], ["coder-1", "done"]]]
+        ],
+        "no_owner": ["unassigned", "no owner"]
+      }
+    },
+    {
+      "rule": "tasks", "case": "one of several owners is retired",
+      "from": "docs/plan-shape.md, Several owners",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "coder-2", "route": "code"},
+        {"name": "coder-3", "route": "code"},
+        {"name": "coder-4", "route": "code"},
+        {"name": "coder-5"},
+        {"name": "coder-6"},
+        {"name": "coder-7"}
+      ],
+      "plan": {"threads": [
+        {"title": "Delivered first", "tasks": [{"title": "Read it", "owner": ["coder-1", "coder-3"]}]},
+        {"title": "Nothing delivered", "tasks": [{"title": "Sort it", "owner": ["coder-2", "coder-3"]}, {"title": "Name it", "owner": ["coder-3", "coder-2", "coder-6"]}]},
+        {"title": "Rejected", "tasks": [{"title": "Ask it", "owner": ["coder-4", "coder-3"]}]},
+        {"title": "Asked again", "tasks": [{"title": "Write it", "owner": ["coder-5", "coder-3"]}]},
+        {"title": "Repairing", "tasks": [{"title": "Print it", "owner": ["coder-7", "coder-3"]}]},
+        {"title": "Alone", "tasks": [{"title": "Fold it", "owner": "coder-2"}]}
+      ]},
+      "steps": [
+        [0, "run", "coder-1"],
+        [0, "run", "coder-2"],
+        [0, "run", "coder-3"],
+        [0, "run", "coder-4"],
+        [0, "run", "coder-5"],
+        [0, "run", "coder-7"],
+        [10, "post", "coder-1", "[done] the list is ready."],
+        [10, "stop", "coder-1"],
+        [10, "post", "coder-2", "I stop here."],
+        [10, "stop", "coder-2"],
+        [10, "post", "coder-3", "[done] the page is ready."],
+        [10, "stop", "coder-3"],
+        [10, "post", "coder-4", "[done] the answer is ready."],
+        [10, "stop", "coder-4"],
+        [10, "post", "coder-5", "[done] the text is ready."],
+        [10, "stop", "coder-5"],
+        [10, "post", "coder-7", "[done] the print is ready."],
+        [10, "stop", "coder-7"],
+        [20, "post", "coordinator", "REJECT @coder-4 the answer is wrong."],
+        [30, "run", "coder-5"],
+        [40, "stop", "coder-5"],
+        [40, "run", "coder-7"],
+        [45, "post", "coder-7", "[checkpoint] half of it is new."],
+        [45, "stop", "coder-7"],
+        [50, "retire", "coder-1"],
+        [50, "retire", "coder-2"],
+        [50, "retire", "coder-4"],
+        [50, "retire", "coder-5"],
+        [50, "retire", "coder-7"],
+        [60, "run", "coder-6"],
+        [60, "post", "coordinator", "Two coders left."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "retired"},
+          "coder-2": {"state": "retired"},
+          "coder-3": {"state": "awaiting_verdict", "waiting_on": ["coordinator"], "verdict": {"kind": "none", "seq": null, "by": [], "pending": []}},
+          "coder-4": {"state": "retired"},
+          "coder-5": {"state": "retired"},
+          "coder-6": {"state": "working"},
+          "coder-7": {"state": "retired"}
+        },
+        "threads": [
+          ["Delivered first", "done", [[["coder-1", "coder-3"], "done"]]],
+          ["Nothing delivered", "moving", [[["coder-2", "coder-3"], "idle"], [["coder-3", "coder-2", "coder-6"], "working"]]],
+          ["Rejected", "stopped", [[["coder-4", "coder-3"], "idle"]]],
+          ["Asked again", "done", [[["coder-5", "coder-3"], "done"]]],
+          ["Repairing", "stopped", [[["coder-7", "coder-3"], "idle"]]],
+          ["Alone", "done", [["coder-2", "done"]]]
+        ]
+      }
+    },
+    {
+      "rule": "tasks", "case": "the owner is retired",
+      "from": "No document says which state a retired owner gives its task",
+      "members": [
+        {"name": "coder-1", "route": "code"},
+        {"name": "coder-2", "route": "code"}
+      ],
+      "plan": {"threads": [
+        {"title": "Read", "tasks": [{"title": "Read it", "owner": "coder-1"}]},
+        {"title": "Sort", "tasks": [{"title": "Sort it", "owner": "coder-1"}, {"title": "Name it", "owner": "coder-2"}]}
+      ]},
+      "steps": [
+        [10, "retire", "coder-1"],
+        [10, "post", "coordinator", "One coder left."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "retired"},
+          "coder-2": {"state": "queued"}
+        },
+        "replay": {"coder-2": ["resting", "rests"]}
+      },
+      "open": "threads"
+    },
+    {
+      "rule": "reach", "case": "a post to everyone reaches who is in the Swarm at that time",
+      "from": "docs/operations.md, Reading the Board: only a Member that was enlisted before it and not retired yet",
+      "members": [
+        {"name": "coder-1", "route": "code"}
+      ],
+      "steps": [
+        [0, "post", "coordinator", "@all read the plan."],
+        [10, "enlist", "late-1"],
+        [20, "post", "coordinator", "@all the list moved."],
+        [30, "retire", "late-1"],
+        [40, "post", "coordinator", "@all last call."]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "queued"},
+          "late-1": {"state": "retired"}
+        },
+        "replay": {"coder-1": ["resting", "rests"]},
+        "reach": {"coordinator->coder-1": 3, "coordinator->late-1": 1}
+      }
+    },
+    {
+      "rule": "reach", "case": "a post to everyone from before the first Wave",
+      "from": "docs/operations.md, Reading the Board: the first Wave starts at post 1, also when the Lead posted before it",
+      "members": [],
+      "steps": [
+        [0, "post", "coordinator", "@all read the plan."],
+        [10, "enlist", "coder-1"]
+      ],
+      "expect": {
+        "members": {
+          "coder-1": {"state": "queued"}
+        },
+        "replay": {"coder-1": ["not enlisted", "after the last post"]},
+        "reach": {},
+        "unread": {"coder-1": [1, "first Wave"]}
+      }
+    }
+  ]
+}

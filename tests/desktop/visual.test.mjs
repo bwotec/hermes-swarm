@@ -15,7 +15,7 @@ async function overviewOf(members, language, posts) {
   return { env, pane }
 }
 
-test('Team tiles are ordered by urgency, stable within a status, with excess behind +N', async () => {
+test('Team tiles are ordered by urgency, stable within a status', async () => {
   const { pane } = await overviewOf([
     member('ember', { status: 'done' }),
     member('ivy', { status: 'queued' }),
@@ -29,8 +29,7 @@ test('Team tiles are ordered by urgency, stable within a status, with excess beh
   const order = [...pane.querySelectorAll('[data-team-tile]')]
     .map((tile) => tile.getAttribute('data-team-tile'))
     .filter((name) => name !== 'all')
-  assert.deepEqual(order, ['sage', 'quinn', 'river'])
-  assert.match(textOf(pane.querySelector('[data-team-more]')), /\+5\b/)
+  assert.deepEqual(order, ['sage', 'quinn', 'river', 'brook', 'wren', 'ivy', 'ember', 'odd'])
   assert.match(textOf(pane.querySelector('[data-overview-section="running"]')), /\bRunning\s+3\b/)
   assert.match(textOf(pane.querySelector('[data-overview-section="progress"]')), /1 of 8 tasks done/)
   assert.match(
@@ -60,7 +59,7 @@ test('"Jump to latest" is a floating pill on a theme surface', async () => {
   assert.equal(feed.contains(latest), false, 'floats outside the scrolling feed')
   assert.equal(latest.parentElement.style.position, 'relative')
   await click(latest)
-  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight, 'same behaviour')
+  assert.equal(feed.scrollTop, 0, 'same behaviour')
 })
 
 for (const [language, run, tip] of [
@@ -86,5 +85,5 @@ test('pt-BR: the empty state and the History tab use the approved phrases', asyn
   assert.match(textOf(empty), /Ainda não há Swarms/)
   await cleanup()
   const { pane } = await overviewOf([member('impl-1')], 'pt-BR')
-  assert.ok(button(pane, 'JSON'))
+  assert.ok(button(pane, 'Raw'))
 })

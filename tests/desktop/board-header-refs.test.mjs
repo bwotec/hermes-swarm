@@ -14,7 +14,14 @@ function refButtons(post) {
   return { inBody, inReplies }
 }
 
+/** Whether post `seq` is on screen in the feed's viewport (the layout from `fakeFeedLayout`). */
+function inView(pane, seq, viewport) {
+  const { top, bottom } = postOf(pane, seq).getBoundingClientRect()
+  return top >= 0 && bottom <= viewport
+}
+
 test('inline #seq is omitted from Replies to, remaining refs keep stored order, and both jump', async () => {
+  fakeFeedLayout({ clientHeight: 150, postHeight: 100 })
   const { pane } = await openBoard([
     { author: 'coordinator', text: 'first post' },
     { author: 'impl-1', text: 'second post' },
@@ -29,11 +36,15 @@ test('inline #seq is omitted from Replies to, remaining refs keep stored order, 
   assert.deepEqual(replies4.map(textOf), ['#1'])
   assert.equal(textOf(row4).includes('Replies to'), true)
 
+  assert.deepEqual([inView(pane, 1, 150), inView(pane, 2, 150)], [false, false], 'both targets start off screen')
+
   await click(body4[0])
   assert.equal(postOf(pane, 2).getAttribute('data-focused'), 'true')
+  assert.equal(inView(pane, 2, 150), true, 'the #2 jump scrolled its post into view')
 
   await click(replies4[0])
   assert.equal(postOf(pane, 1).getAttribute('data-focused'), 'true')
+  assert.equal(inView(pane, 1, 150), true, 'the #1 jump scrolled its post into view')
 
   const row5 = postOf(pane, 5)
   const { inBody: body5, inReplies: replies5 } = refButtons(row5)

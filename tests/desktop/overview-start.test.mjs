@@ -1636,6 +1636,7 @@ test('9. TeamSection is never remounted on exit; clicking a Team tile keeps star
         member('impl-1', { status: 'working' }),
         member('impl-2', { status: 'working' }),
         member('gamma', { status: 'working' }),
+        member('delta', { status: 'working' }),
       ],
       runs: [run('impl-1')],
     })
@@ -1643,7 +1644,7 @@ test('9. TeamSection is never remounted on exit; clicking a Team tile keeps star
     assert.equal(isStartScreenShown(pane), true)
     const teamBefore = teamSection(pane)
     teamBefore[TEAM_STAMP] = 'same-across-30s'
-    await ro.fireWidth(180)
+    await ro.fireWidth(120)
     assert.equal(absent(pane, '[data-team-more]'), false, 'TeamSection internal slots state set to narrow (+N)')
     assert.deepEqual(ro.teamCounts(), { created: 1, disconnected: 0, live: 1 })
 

@@ -58,6 +58,7 @@ test('the pane source is ordered in the named sections', () => {
     banners.map((b) => b.name),
     [
       'Shared',
+      'Jobs',
       'Ant sprite',
       'Plan model',
       'Full-history loader',
@@ -66,6 +67,8 @@ test('the pane source is ordered in the named sections', () => {
       'Swarm list',
       'Overview',
       'Board',
+      'Decisions',
+      'Work links of a Member',
       'Members and the transcript viewer',
       'History / Raw',
       'Graph tab',

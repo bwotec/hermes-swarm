@@ -44,6 +44,7 @@ test('transient list failures (503, network error) keep rows with stale header u
     const t1 = Math.floor(Date.now() / 1000)
     const restore = failList(env, failure)
     for (let i = 1; i <= 3; i += 1) {
+      await env.advance(1500)
       await env.tick()
       assert.equal(absent(pane, '[data-swarm-row="sw1"]'), false, `${label} keeps row on failure ${i}`)
       assert.match(textOf(pane), /Alpha/)
@@ -128,7 +129,10 @@ test('profile and connection changes while stale clear rows and show Connecting 
   ]
   for (const [label, oldTitle, nextId, nextTitle, trigger] of switches) {
     const restore = failList(env, err('503', { status: 503 }))
-    for (let i = 0; i < 3; i += 1) await env.tick()
+    for (let i = 0; i < 3; i += 1) {
+      await env.advance(1500)
+      await env.tick()
+    }
     assert.equal(liveAttr(pane), 'reconnecting', `${label} starts stale`)
     assert.match(textOf(pane), new RegExp(oldTitle))
     restore()

@@ -12,7 +12,7 @@ from typing import Any
 from swarm_board.api.handlers import ApiContext, dispatch
 from tests.hermes.fake_ctx import post_tool_call_payload
 from tests.hermes.test_hooks import HookTestCase, _background
-from tests.hermes.test_tools import START_DIRECTIVE_NOTE_EN
+from tests.hermes.test_tools import START_DIRECTIVE_NOTE_EN, without_thread_warnings
 
 
 def _opt(name: str, model: str) -> dict[str, Any]:
@@ -233,7 +233,7 @@ class TestMemberModelsAutoE2E(HookTestCase):
         )
         self.assertEqual(enlisted["notes"], [expected_note])
         self.assertEqual(
-            enlisted["warnings"],
+            without_thread_warnings(enlisted["warnings"]),
             ["@fallback-w2: route 'ghost' is not configured; it runs on the default route 'general'."],
         )
         envelopes = enlisted["brief_envelopes"]

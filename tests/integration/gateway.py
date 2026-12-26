@@ -155,6 +155,12 @@ def start_gateway(
     pid = int(info.get("pid") or proc.pid)
     if not verify_process_ownership(pid, p["root"]):
         raise RuntimeError(f"Gateway PID {pid} failed /proc/environ ownership check")
+    if gen == 1 and (p["root"] / "fixture.json").is_file():
+        # The seeded Runs began before this gateway did, which would read as a restart that cut them. In their
+        # story it was up all along; a later generation keeps its own time and is a real restart.
+        since = int(json.loads((p["root"] / "fixture.json").read_text("utf-8"))["now"]) - 3600
+        for home in wanted:
+            os.utime(home / "gateway.lock", (since, since))
     labels = {p["home"].resolve(): "default", p["beta_home"].resolve(): "beta"}
     sp = [x for x in info.get("served_profiles", []) if isinstance(x, dict) and "home" in x]
     profs = [labels.get(Path(str(x["home"])).resolve(), "") for x in sp]

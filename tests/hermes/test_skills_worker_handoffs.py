@@ -71,11 +71,20 @@ class TestSkillsWorkerHandoffs(unittest.TestCase):
             self.assertIn(needle, lower[pos:], f"{context}: missing {term!r} after offset {pos}")
             pos = lower.index(needle, pos) + len(needle)
 
-    def test_work_loop_reads_alone_and_follows_has_more(self) -> None:
+    def test_work_loop_reads_alone_and_follows_next(self) -> None:
         step1 = self.work_steps[1]
         ctx = "worker Work loop step 1"
         self._has(step1, ctx, "swarm_read", "on its own", "never", "batch", "cap")
-        self._in_order(step1, ctx, "repeat", "has_more", "false")
+        self._in_order(
+            step1,
+            ctx,
+            "while",
+            "`next`",
+            "exactly those arguments",
+            "long post",
+            "`calls_you`",
+            "`older.read`",
+        )
 
     def test_work_loop_scope_exception_stops_and_asks_coordinator(self) -> None:
         step2 = self.work_steps[2]
@@ -89,6 +98,16 @@ class TestSkillsWorkerHandoffs(unittest.TestCase):
         ctx = "worker Work loop step 3"
         self._in_order(step3, ctx, "[checkpoint]", "must")
         self._has(step3, ctx, "act on", "checked")
+        self.assertIn(
+            "**Post a checkpoint** at each real milestone; each `[checkpoint]` must state what "
+            'another Member can act on and what was checked: `swarm_post(text="[checkpoint] '
+            'parser ready for @rev-1; tests pass #12")`. When you know the task total, add '
+            "`count` to that `swarm_post` instead of sending another post. For shared work, "
+            "report the whole task or omit the count: each count replaces the last one from any "
+            "owner. If the screen changed and pictures are enabled, open the image, check it for "
+            "private data and attach only a safe view with `picture` on that checkpoint.",
+            step3,
+        )
 
     def test_work_loop_handoff_exact_handle_and_no_wake(self) -> None:
         step4 = self.work_steps[4]
@@ -110,7 +129,7 @@ class TestSkillsWorkerHandoffs(unittest.TestCase):
         step5 = self.work_steps[5]
         ctx = "worker Work loop step 5"
         self._in_order(
-            step5, ctx, "has_more", "false", "answer what is addressed to you", "[done]", "last post"
+            step5, ctx, "`next`", "`calls_you`", "answer what is addressed to you", "[done]", "last post"
         )
         self._has(step5, ctx, "commit", "worktree")
         self._in_order(step5, ctx, "blocker", "not", "[done]", "@coordinator")
@@ -118,26 +137,36 @@ class TestSkillsWorkerHandoffs(unittest.TestCase):
         self._has(resumed, "worker When you are resumed", "step 5", "defect")
 
     def test_keep_waves_apart_records_paths_worktree_and_git_owner(self) -> None:
-        waves = self.coordinator_sections["Keep Waves apart"]
-        bullets = parse_bullets(waves)
-        ctx = "coordinator Keep Waves apart"
-        self.assertGreaterEqual(len(bullets), 3, ctx)
+        before = self.coordinator_sections["Before you start"]
+        self.assertIn(
+            "In a shared checkout, use one writer per Wave for shared files. For each extra "
+            'writer create a git worktree, declare `workspace_policy: "worktree"` and give its '
+            "path and base commit in the task.",
+            parse_bullets(before),
+        )
+        self.assertIn(
+            "While any `paths` writer Run is open there, only the git owner runs git. The git "
+            "owner stages named paths only. Run tests separately and commit only after they "
+            "pass. Serialize competing integration writes.",
+            parse_bullets(before),
+        )
+        contract = self.coordinator_sections["Write the contract"]
         self._in_order(
-            bullets[1], f"{ctx} bullet 2", "serialize", "shared checkout", "worktree path", "in its task"
-        )
-        bullet3 = bullets[2]
-        b3_ctx = f"{ctx} bullet 3"
-        self._in_order(bullet3, b3_ctx, "before dispatching", "record", "task", "on the board")
-        self._has(
-            bullet3,
-            b3_ctx,
+            contract,
+            "writer contract",
+            "before dispatch",
+            "record",
             "owned and forbidden paths",
-            "the base",
-            "the git owner",
-            "the real worktree when you created one",
+            "verified base SHA",
+            "git owner",
+            "real worktree path",
+            "in its task",
+            "on the Board",
         )
-        self._in_order(bullet3, b3_ctx, "integrate only", "stable delivery", "[done]", "commit or worktree")
-        self.assertNotIn("commit or branch", waves.lower(), ctx)
+        checks = self.coordinator_sections["Check deliveries"]
+        self._in_order(checks, "delivery", "integrate only", "stable", "[done]", "commit or worktree")
+        for section in (before, contract, checks, self.coordinator_sections["Keep Waves apart"]):
+            self.assertNotIn("commit or branch", section.lower())
 
 
 if __name__ == "__main__":

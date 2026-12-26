@@ -24,8 +24,9 @@ import {
   settle,
   setup,
   textOf,
-  type,
+  type, showRetired,
 } from './harness.mjs'
+import { byThread } from './colony-port.mjs'
 
 const plugin = await import(new URL(`file://${PLUGIN_PATH}`).href)
 const { Ant, antPose } = plugin
@@ -140,6 +141,7 @@ async function openSwarmTab(spec, tabLabel, { language = 'en', gateway = null } 
   await click(button(pane, /Ship/))
   await env.tick()
   if (tabLabel) await click(button(pane, tabLabel))
+  await showRetired(pane)
   return { env, pane }
 }
 
@@ -240,7 +242,7 @@ test('completion mark renders angled shape in both standard and compact tiles wi
   assertNoDoneMark(req(stillOnlyHost, '[data-ant]'), 'plain still Ant has no done mark')
   await cleanup()
 
-  // Rendered Colony compact tile (3 threads at 380 px -> mid band -> size: 'colony' 22x18) + Board + Mentions controls.
+  // Rendered Colony compact tile (3 job cells at 380 px -> mid band -> size: 'colony' 22x18) + Board + Mentions controls.
   const members = [
     member('coordinator', { role: 'coordinator', status: 'working', run_state: 'running' }),
     member('w-done', { status: 'done', run_state: 'stopped', rule: 'latest_post_done', last_post_seq: 1, last_post_preview: '@coordinator [done] all set' }),
@@ -257,7 +259,7 @@ test('completion mark renders angled shape in both standard and compact tiles wi
   }
   const posts = [{ author: 'w-done', text: '@coordinator [done] all set' }]
 
-  const { pane } = await openSwarmTab({ members, plan, posts }, 'Graph')
+  const { pane } = await openSwarmTab(byThread({ members, plan, posts }), 'Graph')
   const colonyAnt = req(pane, '[data-colony-ant="w-done"] [data-ant]')
   assert.equal(colonyAnt.style.width, '22px', 'mid Colony renders compact 22px tile')
   const colonyMark = assertDoneMarkPresent(colonyAnt, 'compact Colony tile for w-done')
@@ -266,7 +268,7 @@ test('completion mark renders angled shape in both standard and compact tiles wi
   assertNoDoneMark(req(pane, '[data-colony-ant="w-work"] [data-ant]'), 'working Colony tile')
 
   // Colony card row uses colonyLarge (44x36) bare tile with 16px tick mark and accessible word Done.
-  await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+  await click(req(pane, '[data-colony-cell-btn="job:Alpha"]'))
   const cardAnt = req(pane, '[data-colony-card-row="w-done"] [data-ant]')
   assert.equal(cardAnt.style.background, '', 'Colony card ant stays bare')
   const cardMark = assertDoneMarkPresent(cardAnt, 'ColonyCard row for w-done')
@@ -632,7 +634,7 @@ for (const [language, words] of [
       ],
     }
     const posts = [{ author: 'w-open', text: '@coordinator [done] ready' }]
-    const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', members, plan, posts }] })
+    const env = await setup({ language, swarms: [{ id: 'sw1', title: 'Ship', ...byThread({ members, plan, posts }) }] })
     cleanups.push(() => env.unload())
     // Patch the loaded post seq to 205 so seq 1, 2, 3 are genuinely off-window.
     env.backend.swarm('sw1').posts[0].seq = 205
@@ -641,6 +643,7 @@ for (const [language, words] of [
     await click(button(pane, /Ship/))
     await env.tick()
     await click(button(pane, words.graph))
+    await showRetired(pane)
 
     // Colony tile aria-labels match localized status words.
     assert.match(req(pane, '[data-colony-ant="w-done"]').getAttribute('aria-label') ?? '', new RegExp(`\\b${words.done}\\b`))
@@ -649,9 +652,9 @@ for (const [language, words] of [
     assert.equal((req(pane, '[data-colony-ant="w-park"]').getAttribute('aria-label') ?? '').includes(words.parked), true)
     assert.equal((req(pane, '[data-colony-ant="w-ret"]').getAttribute('aria-label') ?? '').includes(words.retiredTip), true)
 
-    // Thread 0 card: w-done, w-offseq, w-open, w-nopost
-    await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
-    const card0 = req(pane, '[data-colony-card="thread-0"]')
+    // Core job card: w-done, w-offseq, w-open, w-nopost
+    await click(req(pane, '[data-colony-cell-btn="job:Core"]'))
+    const card0 = req(pane, '[data-colony-card="job:Core"]')
 
     // w-done: off-window preview preserved, no No update yet, verified Done uses var(--ui-success), tick present.
     const rowDone = req(card0, '[data-colony-card-row="w-done"]')
@@ -690,18 +693,19 @@ for (const [language, words] of [
       }
       return origHandle(reqPath, opts)
     }
-    await poll(env)
-    await poll(env)
-    await poll(env)
+    for (let i = 0; i < 3; i += 1) {
+      await env.advance(1500)
+      await poll(env)
+    }
     assert.equal(req(pane, '[data-live-state]').getAttribute('data-live-state'), 'reconnecting')
     assert.equal(textOf(req(pane, '[data-colony-card-row="w-done"]')).includes('Off-window delivery'), true)
     assert.equal(absent(req(pane, '[data-colony-card-row="w-done"]'), '[data-colony-no-update]'), true)
     assert.equal(textOf(req(pane, '[data-colony-card-row="w-nopost"] [data-colony-no-update]')), words.noUpdate)
     env.backend.handle = origHandle
 
-    // Thread 1 card: waiting preserved (no No update yet), parked shows Standing by + No update yet, retired keeps muted ink & no tick.
-    await click(req(pane, '[data-colony-cell-btn="thread-1"]'))
-    const card1 = req(pane, '[data-colony-card="thread-1"]')
+    // Follow job card: waiting preserved (no No update yet), parked shows Standing by + No update yet, retired keeps muted ink & no tick.
+    await click(req(pane, '[data-colony-cell-btn="job:Follow"]'))
+    const card1 = req(pane, '[data-colony-card="job:Follow"]')
     const rowWait = req(card1, '[data-colony-card-row="w-wait"]')
     assert.equal(textOf(rowWait).includes(words.waiting), true)
     assert.equal(absent(rowWait, '[data-colony-no-update]'), true, `${language}: waiting info preserved over No update yet`)
@@ -718,7 +722,7 @@ for (const [language, words] of [
     assertNoDoneMark(req(rowRet, '[data-ant]'), `${language} ColonyCard w-ret`)
 
     // Click-to-jump from ColonyCard row opens Members tab and focuses that Member.
-    await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+    await click(req(pane, '[data-colony-cell-btn="job:Core"]'))
     await click(req(pane, '[data-colony-card-row="w-done"]'))
     assert.equal(req(pane, '[data-tab="members"]').getAttribute('aria-selected'), 'true')
     const focusedRow = document.activeElement?.closest?.('[data-member-row]')
@@ -818,7 +822,7 @@ test('Replay scrubs forward/back across closed final frame without leaking close
     ],
   }
 
-  const env = await setup({ swarms: [{ id: 'sw1', title: 'Ship', state: 'closed', members, runs, posts, plan }] })
+  const env = await setup({ swarms: [{ id: 'sw1', title: 'Ship', state: 'closed', ...byThread({ members, runs, posts, plan }) }] })
   cleanups.push(() => env.unload())
   setMemberCreatedAt(env, { coordinator: T, 'w-done': T, 'w-park': T, 'w-plan': T, 'w-sup': T, 'w-ret': T })
   const sw = env.backend.swarm('sw1')
@@ -858,9 +862,9 @@ test('Replay scrubs forward/back across closed final frame without leaking close
   assert.equal(hasZ('w-plan'), true)
 
   // At k=3 (T+20), w-done's Run (T+5..T+25) is still open: card & tile qualify Reported done with neutral ink while keeping still + tick, and w-plan shows No update yet.
-  await click(req(pane, '[data-colony-cell-btn="thread-1"]'))
+  await click(req(pane, '[data-colony-cell-btn="job:Other"]'))
   assert.equal(textOf(req(pane, '[data-colony-card-row="w-plan"] [data-colony-no-update]')), 'No update yet')
-  await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+  await click(req(pane, '[data-colony-cell-btn="job:Done"]'))
   const doneRowK3 = req(pane, '[data-colony-card-row="w-done"]')
   assert.equal(textOf(doneRowK3.lastElementChild), 'Reported done · Run still open')
   assert.notEqual(doneRowK3.lastElementChild.style.color, 'var(--ui-success)', 'k=3 w-done card uses neutral ink while Run is open')
@@ -889,7 +893,7 @@ test('Replay scrubs forward/back across closed final frame without leaking close
     assert.equal(label.endsWith('· Done'), true, `k=4 w-done tile ${attr} switches to verified Done`)
     assert.equal(label.includes('Reported done · Run still open'), false, `k=4 w-done tile ${attr} drops open-Run qualifier`)
   }
-  await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+  await click(req(pane, '[data-colony-cell-btn="job:Done"]'))
 
   // Forward to k=5 (T+30): w-sup's k=1 [done] is superseded by Run 2 at T+25 -> working, NO tick.
   await click(ctrl(pane, 'forward'))
@@ -938,7 +942,7 @@ test('Replay scrubs forward/back across closed final frame without leaking close
   assertNoDoneMark(antOf('w-ret'), 'closed final frame w-ret')
 
   // Card at k=7 confirms w-done gets success ink and w-ret gets Retired without success ink.
-  await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+  await click(req(pane, '[data-colony-cell-btn="job:Done"]'))
   assert.equal(req(pane, '[data-colony-card-row="w-done"]').lastElementChild.style.color, 'var(--ui-success)')
   const retRowK7 = req(pane, '[data-colony-card-row="w-ret"]')
   assert.equal(textOf(retRowK7.lastElementChild), 'Retired')
@@ -1066,7 +1070,7 @@ for (const [language, words] of [
     await click(button(pane, /Ship/))
     await env.tick()
     await click(button(pane, words.graph))
-    await click(req(pane, '[data-colony-cell-btn="thread-0"]'))
+    await click(req(pane, '[data-colony-cell-btn="job:Worker"]'))
 
     const antOf = (name) => req(pane, `[data-colony-ant="${name}"] [data-ant]`)
     const tileOf = (name) => req(pane, `[data-colony-ant="${name}"]`)

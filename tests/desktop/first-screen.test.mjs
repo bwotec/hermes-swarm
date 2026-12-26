@@ -160,13 +160,13 @@ test('opening the pane re-reads config.language', async () => {
   assert.ok(hasButton(pane, 'Rascunhar um Swarm no chat'))
 })
 
-test('the Members tab is the third of the five tabs; Board and Members carry their counts', async () => {
+test('the Members tab is the fourth of the six tabs; Board and Members carry their counts', async () => {
   const env = await setup({ swarms: [{ id: 'sw1', title: 'Ship the parser', members: [member('impl-1')] }] })
   const pane = await openPane(env)
   await click(button(pane, /Ship the parser/))
   await env.tick()
   const tabs = [...pane.querySelectorAll('[role="tab"]')].map(textOf)
-  assert.deepEqual(tabs, ['Overview', 'Board 0', 'Members 1', 'Graph', 'Raw'])
+  assert.deepEqual(tabs, ['Overview', 'Board 0', 'Decisions', 'Members 1', 'Graph', 'Raw'])
 })
 
 test('a directive for an unknown Swarm shows a not-found message instead of crashing', async () => {
@@ -226,10 +226,10 @@ test('while the Swarm list load is pending, the pane shows Checking for Swarms�
   }
 })
 
-test('while a selected Swarm loads, the pane shows Opening this Swarm…, keeps tabs without counts, renders a quiet placeholder, and never shows the empty state (en and pt-BR)', async () => {
-  for (const [language, loadingText, expectedTabs, expectedLoadedBoard, expectedLoadedMembers] of [
-    ['en', 'Opening this Swarm…', ['Overview', 'Board', 'Members', 'Graph', 'Raw'], 'Board 3', 'Members 2'],
-    ['pt-BR', 'Abrindo este Swarm…', ['Visão geral', 'Board', 'Membros', 'Grafo', 'JSON'], 'Board 3', 'Membros 2'],
+test('while a selected Swarm loads, the pane shows Opening this Swarm…, counts the tabs from the list, renders a quiet placeholder, and never shows the empty state (en and pt-BR)', async () => {
+  for (const [language, loadingText, facts, expectedTabs, expectedNames, expectedLoadedBoard, expectedLoadedMembers] of [
+    ['en', 'Opening this Swarm…', '2 members · 3 posts · 2 running', ['Overview', 'Board 3', 'Decisions', 'Members 2', 'Graph', 'Raw'], ['Overview', 'Board, 3 posts', 'Decisions', 'Members, 2 slots, Lead excluded', 'Graph', 'Raw'], 'Board 3', 'Members 2'],
+    ['pt-BR', 'Abrindo este Swarm…', '2 membros · 3 posts · 2 em execução', ['Visão geral', 'Board 3', 'Decisões', 'Membros 2', 'Grafo', 'Raw'], ['Visão geral', 'Board, 3 posts', 'Decisões', 'Membros, 2 vagas, sem contar o Lead', 'Grafo', 'Raw'], 'Board 3', 'Membros 2'],
   ]) {
     const env = await setup({
       language,
@@ -252,16 +252,13 @@ test('while a selected Swarm loads, the pane shows Opening this Swarm…, keeps 
       assert.equal(held.held(), 1, `${language}: detail GET is pending`)
 
       const tabs = [...pane.querySelectorAll('[role="tab"]')]
-      assert.equal(tabs.length, 5, `${language}: five tabs stay visible while detail loads`)
-      assert.deepEqual(tabs.map(textOf), expectedTabs, `${language}: tabs show labels with no counts while pending`)
-      assert.equal(pane.querySelectorAll('[role="tab"] [data-tab-count]').length, 0, `${language}: no tab count badges while pending`)
-      for (const tab of tabs) {
-        assert.equal(tab.getAttribute('aria-label'), null, `${language}: tab ${tab.getAttribute('data-tab')} omits count aria-label while pending`)
-      }
+      assert.equal(tabs.length, 6, `${language}: six tabs stay visible while detail loads`)
+      assert.deepEqual(tabs.map(textOf), expectedTabs, `${language}: tabs show the counts of the list while pending`)
+      assert.deepEqual(tabs.map((tab) => tab.getAttribute('aria-label') ?? textOf(tab)), expectedNames, `${language}: the accessible names say what each count is`)
 
       const panel = pane.querySelector('[role="tabpanel"]')
       assert.equal(panel !== null, true, `${language}: tabpanel exists while loading`)
-      assert.equal(panel.getAttribute('aria-busy'), 'true', `${language}: loading tabpanel is aria-busy`)
+      assert.equal(panel.querySelector('[aria-busy="true"] [data-loading-placeholder]') !== null, true, `${language}: the placeholder's region inside the loading tabpanel is aria-busy`)
       const statuses = [...panel.querySelectorAll('[role="status"]')]
       assert.equal(statuses.length, 1, `${language}: one status element inside loading tabpanel`)
       assert.equal(textOf(statuses[0]), loadingText, `${language}: selected Swarm loading text`)
@@ -273,7 +270,7 @@ test('while a selected Swarm loads, the pane shows Opening this Swarm…, keeps 
       assert.equal(Boolean(statuses[0].compareDocumentPosition(placeholder) & 4), true, `${language}: placeholder sits under status line`)
       assert.equal(placeholder.querySelectorAll('*').length > 0, true, `${language}: placeholder contains static layout shapes`)
       assert.equal(textOf(placeholder), '', `${language}: placeholder has no text or fake numbers`)
-      assert.doesNotMatch(textOf(panel), /\d/, `${language}: loading panel shows no numbers or fake counts`)
+      assert.equal(textOf(panel), `${loadingText}${facts}`, `${language}: the only numbers in the loading panel are those of the list`)
       assertNoCssAnimation(placeholder, `${language} placeholder`)
 
       assert.equal(absent(pane, 'img[data-empty-scene]'), true, `${language}: no empty scene while selected Swarm loads`)
@@ -297,7 +294,7 @@ test('while a selected Swarm loads, the pane shows Opening this Swarm…, keeps 
 test('while the Raw tab loads, it shows Loading History… as status instead of Checking for Swarms… (en and pt-BR)', async () => {
   for (const [language, tabLabel, expected] of [
     ['en', 'Raw', 'Loading History…'],
-    ['pt-BR', 'JSON', 'Carregando Histórico…'],
+    ['pt-BR', 'Raw', 'Carregando Histórico…'],
   ]) {
     const env = await setup({
       language,
@@ -691,6 +688,7 @@ test('a pre-opening in-flight empty background poll settling while opening is pe
     try {
       await flushLiveTimeouts(env)
       assert.equal(env.fake.workspaces.length, 0, `${language} (${mode}): prefetch before mount`)
+      await env.fireIntervals(10_000) // the first poll of the active Swarms, so that the next one can be unchanged
 
       let seen = 0
       env.backend.handle = (reqPath, opts) => {
@@ -967,7 +965,9 @@ test('first-read overlap: if the initial background GET settles empty while the 
           assert.equal(textOf(pane).includes(cfg.emptyTitle), false, `${tag}: B 503 never shows empty title`)
 
           // Two more 503 ticks (3 consecutive failures total) -> header shows Reconnecting while body keeps alert.
+          await env.advance(1500)
           await env.tick()
+          await env.advance(3000)
           await env.tick()
           const liveEl = pane.querySelector('[data-swarm-header] [data-live-state]')
           assert.equal(liveEl !== null, true, `${tag}: header status visible after 3 failures`)

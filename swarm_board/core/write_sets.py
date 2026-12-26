@@ -19,7 +19,7 @@ GIT_DIR = ".git"
 _GLOB_CHARS = frozenset("*?[")
 
 
-def _key(member: str, entry: str) -> str:
+def _key(member: str, entry: str, place: int) -> str:
     """The comparison key of one entry; refuse a form the rule cannot compare safely."""
     reason: str | None = None
     if not entry.strip():
@@ -34,7 +34,10 @@ def _key(member: str, entry: str) -> str:
     if reason is None and not segments:
         reason = "empty"
     if reason is not None:
-        raise ValidationError(f"Write set entry {entry!r} of @{member} is {reason}")
+        raise ValidationError(
+            f"Write set entry owned_paths[{place}] of @{member} is {reason}",
+            step="Write it from the root of the checkout, for example src/parser.py.",
+        )
     return "/".join(segments).casefold()
 
 
@@ -46,27 +49,33 @@ def validate_write_set(member: str, entries: Sequence[str]) -> None:
     """Refuse an empty write set or any entry in a refused form."""
     if not entries:
         raise ValidationError(
-            f'@{member} has workspace_policy "paths" and an empty write set: list in owned_paths every '
-            "path it may create, change or delete, generated outputs included"
+            f'@{member} has workspace_policy "paths" and an empty write set',
+            step="List in owned_paths every path that it may create, change or delete, "
+            "generated outputs included.",
         )
-    for entry in entries:
-        _key(member, entry)
+    for place, entry in enumerate(entries):
+        _key(member, entry, place)
 
 
 def check_disjoint(write_sets: WriteSets) -> None:
     """Refuse two Members whose write sets overlap: an equal entry, or one entry inside another."""
-    keyed = [(member, entry, _key(member, entry)) for member, entries in write_sets for entry in entries]
+    keyed = [
+        (member, entry, _key(member, entry, place))
+        for member, entries in write_sets
+        for place, entry in enumerate(entries)
+    ]
     for (m1, e1, k1), (m2, e2, k2) in combinations(keyed, 2):
         if m1 != m2 and (_covers(k1, k2) or _covers(k2, k1)):
             raise ConflictError(
-                f"Write sets overlap: @{m1} {e1!r} and @{m2} {e2!r}. Give each Member disjoint paths, "
-                "or dispatch them one writer per Wave or in separate worktrees."
+                f"Write sets overlap: @{m1} {e1!r} and @{m2} {e2!r}",
+                step="Give each Member disjoint paths, or dispatch them one writer per Wave or in separate "
+                "worktrees.",
             )
 
 
 def git_owner(write_sets: WriteSets) -> str | None:
     """The Member whose write set contains ``.git/``; None when no Member claims it (the Lead owns git)."""
     for member, entries in write_sets:
-        if any(_key(member, entry) == GIT_DIR for entry in entries):
+        if any(_key(member, entry, place) == GIT_DIR for place, entry in enumerate(entries)):
             return member
     return None
