@@ -512,7 +512,7 @@ hermes config set sessions.orphan_end_grace_s 86400
 
 ### Advice for a worker
 
-A worker that is stuck can ask another model of yours for one next step, with `swarm_read(action="advice", question="...")`. The answer comes in the same call and only to that worker.
+A worker that is stuck can ask another model of yours for one next step, with `swarm_read(action="advice", question="...")`. The answer comes in the same call and only to that worker. See [how to set up routes](routes.md#setup).
 
 - **Turning it on and off.** It is on while your `model_map` has a route named `advisor`, and it uses the provider, the model and the effort of that route. Rename or remove the route to turn it off. A change counts from the next call, without a restart. There is no other setting.
 - **When something leaves the machine.** Only at such a call, and only to the provider and the address that already serve this worker. The provider of the worker's Run, of the route and of the main model must be the same, both the saved main model and the one in use. Right before it sends, Swarm asks Hermes where this request would go, with a harmless text that is stopped before it leaves. It looks again before each retry. Otherwise the worker reads that advice is not available and why, and nothing is sent. So there is no advice:
@@ -547,7 +547,7 @@ The pane shows each Member by its **Job**, an English word for what the Lead enl
 
 ### A job without a route
 
-The `option` of a Member is its job, and the job needs no route. With one route, or none, the Lead still gives a Member any of the 31 jobs.
+The `option` of a Member is its job, and the job needs no route. With one route, or none, the Lead still gives a Member any of the 31 jobs. See [all 31 routes](routes.md#all-31-routes) for descriptions you can copy.
 
 - **What it runs on.** Without a route of that name, the Member runs on the default route of `model_map`, on the Lead's model when no default is marked, or on the subagent model without `model_map`. With `member_models` on `main` it runs on the route of the Lead's model, or else the default. `start` and `enlist` say so in one line of `notes`. The plugin leaves the job out of the `delegate_task` call, so Hermes never refuses it, and changes no configuration.
 - **What the Lead sees.** `swarm_admin(action="routes")` offers 27 jobs. `general`, `orchestrate`, `observer` and `advisor` are accepted and not offered. With `member_models` on `main` or `subagents` no job has a route of its own, so all 27 are offered as jobs, also when a route has the same name.
@@ -701,7 +701,7 @@ hermes config set plugins.entries.swarm-board.settings.division off
 
 ### A Lane with a sub-coordinator
 
-With `division: lanes`, the default, everything of `checkers` holds. Follow `next_step` to start the sub-coordinator for each Lane rather than its producers. [ADR 0018](adr/0018-form-lanes-with-a-sub-coordinator.md) has the rules and the reasons.
+With `division: lanes`, the default, everything of `checkers` holds. Follow `next_step` to start the sub-coordinator for each Lane rather than its producers. [ADR 0018](adr/0018-form-lanes-with-a-sub-coordinator.md) has the rules and the reasons. See [which route the sub-coordinator uses](routes.md#names-with-special-effects).
 
 Hermes must allow a depth of 3. `lane_size` is the number of subagents, here 12 instead of 8:
 
@@ -776,7 +776,7 @@ A Wave that does not fit is refused as a whole (`conflict`) and enlists nobody. 
 
 `swarm_admin(action="title", title="...")` renames the active Swarm of the Lead session. The title is one line; otherwise it follows the rules of `start`. The Plan, the goal and the posts stay. The rename is one new revision, so the pane and the list show it at their next poll, and one `rename` row in History with the length of the title, never its text. The same title again changes nothing. A closed Swarm keeps its title.
 
-`swarm_admin(action="routes")` lists the routes that a Member can get now, and the jobs that need none, also before `start`:
+To choose which routes to configure, see [Set up first](routes.md#set-up-first). `swarm_admin(action="routes")` lists the routes that a Member can get now, and the jobs that need none, also before `start`:
 
 - `routes` has the `name` and the `description` of each. `default` marks the default route. `suggested` marks the one that a Member without an `option` gets, or, with `member="<name>"`, the one that this Member gets. An `option` that is neither a route nor a job comes back in `warnings`.
 - `jobs` has the jobs without a route of their own, each with one line that says what it is for. Such a name is a valid `option` too: the Member has that job and runs on the default, which `note` names. See [A job without a route](#a-job-without-a-route).
@@ -787,44 +787,7 @@ A Wave that does not fit is refused as a whole (`conflict`) and enlists nobody. 
 
 ### Standing instructions for a route
 
-Use the official Hermes plugin `advanced-delegation` in the profile where you chat. If it’s already enabled, skip the install command. If it’s installed but disabled, run `hermes plugins enable advanced-delegation` instead. These routes apply to the whole profile, not just Swarm.
-
-```bash
-hermes plugins install advanced-delegation --enable
-hermes config path
-```
-
-In the `config.yaml` shown by the second command, merge the following settings into `delegation`. Keep any other settings and routes you need. Replace each `<provider>` and `<model>` with a provider and model you already use. Here `code` is the fallback when no route is chosen.
-
-```yaml
-delegation:
-  backend: model_map
-  backends:
-    model_map:
-      default: code
-      options:
-        - name: code
-          description: Write or change code and tests.
-          provider: <provider>
-          model: <model>
-        - name: review
-          description: Read finished work and report gaps with evidence.
-          provider: <provider>
-          model: <model>
-        - name: talos
-          description: Plan changes to Talos nodes.
-          provider: <provider>
-          model: <model>
-          instructions: |
-            Validate before applying a change. Never patch a node without approval.
-            End your plan with a section called Health checks.
-```
-
-Run `hermes delegation config --show`. Look for all three routes and `brief` beside `talos`. Leave `member_models` on `auto` or choose `routes`. Without `model_map`, Swarm can still assign jobs but cannot choose these routes.
-
-Start a new chat after changing routes. Try `/swarm-board:coordinator Start a Swarm with one worker to plan a Talos node change. Plan only: no shell commands or system changes.` In **Members**, check that the worker’s route is `talos`. On the **Board**, look for **Health checks** in the worker’s own post, because the Lead’s summary can leave it out. The Lead picks the route and can pick another one. If it does, name the route in your message.
-
-`instructions` needs Hermes 1.0.8 or later. Earlier versions log a warning and ignore the text. Hermes includes it in the model’s instructions for every subagent on that route, even outside a Swarm. Swarm does not post it to the Board. Keep secrets out. These are directions, not access controls.
+On Hermes 1.0.8 or later, a route can give every subagent on it the same `instructions`. See [Standing instructions](routes.md#standing-instructions) for the configuration and a way to test it.
 
 ### Reading the Board
 

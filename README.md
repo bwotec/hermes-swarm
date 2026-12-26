@@ -261,20 +261,27 @@ Full size: [Dark](docs/media/settings-member-models.png) · [Light](docs/media/s
 
 ### Suggested routes
 
-A route has a name, a description and a model of your choice. Use `model_map` from the official Hermes plugin `advanced-delegation` and choose a provider and model for each route. With `model_map`, `member_models: auto` acts like `routes`: the Lead reads the names and descriptions and can pick a matching route for each Member. With other backends, `auto` uses normal subagent settings. Start a new chat after changing routes.
+A route gives a kind of work a name, a description and a model. The Lead reads the names and descriptions to pick a model that fits each Member's job.
 
-| Route | When to use it |
+**Start with these**
+
+| Route | What it gives a Swarm |
 | --- | --- |
-| `code` | Write or change code and tests when the task is clear. Use `frontend` for interfaces. |
-| `frontend` | Build or adjust screens, layouts and components. |
-| `debug` | Reproduce a problem and find its cause. |
-| `review` | Read finished work against its requirements and report gaps with evidence. |
-| `qa` | Test a running app through its screens and show what passed or failed. |
-| `design` | Decide how to build something before writing code. |
-| `research` | Read outside sources and report findings with links. |
-| `writing` | Write guides, READMEs, messages and release notes. |
+| `code` | A worker to write code and tests once the change is clear. |
+| `review` | A second look at the result against the brief. Try a different model from the writer's. |
+| `research` | Findings from outside sources, with links the team can check. |
+| `advisor` | One next step for a stuck worker, without taking over its task. |
+| `frontend` | A worker to build screens and adjust their layout. |
+| `debug` | A way to reproduce a failure and find its cause. |
+| `qa` | A check of the running app, with evidence for each pass or failure. |
+| `design` | A choice between approaches before anyone starts building. |
+| `writing` | A guide, message or release note based on the team's work. |
 
-On Hermes 1.0.8 or later, add `instructions` to a route to give every subagent on it the same standing rules. See [the full example](docs/operations.md#standing-instructions-for-a-route).
+Only the name `advisor` turns on a feature: [advice for a worker](docs/operations.md#advice-for-a-worker). A request can cost money. It sends the worker's question and recent history, including tool calls and results. The worker, route and main model must use the same provider and address. Rename or remove the route to turn it off.
+
+Use `model_map` from the official Hermes plugin `advanced-delegation`. You choose each provider and model. With `model_map`, `member_models: auto` acts like `routes`. With other backends, `auto` uses normal subagent settings. A job without a matching route still runs on the default.
+
+A route can also have `instructions` on Hermes 1.0.8 or later. Start a new chat after changing routes. See [all 31 routes, setup and examples](docs/routes.md).
 
 ## Language
 
@@ -411,7 +418,15 @@ After a gateway restart, a Run without newer activity may show **Interrupted by 
 
 A Member can start a post with `[blocked]` to reach the Lead on its next turn. To allow a notice to start a turn in an idle, live local chat, set `plugins.entries.swarm-board.allow_gateway_injection: true` in Hermes. This permission is off by default and checked on the next such post. The notice names the Member and post number, not the post text. Several posts can share one notice. Each wake can cost a full turn with the Lead’s chat history. It does not interrupt a turn or wake a messenger conversation. Check `hermes swarm-board doctor` for availability.
 
-If you want unattended local chats to remain available longer, we suggest `sessions.orphan_end_grace_s: 86400` instead of 300 seconds. This optional Hermes setting affects all local chats in the profile, keeps them in memory longer and delays end-of-chat actions. It applies when the last viewer next leaves, without a restart. It does not keep an explicitly ended chat alive.
+#### Keep a local chat available for 24 hours (optional)
+
+By default, when the last window of a local chat closes, Hermes waits 5 minutes and then ends the chat, so a blocked Member can no longer wake it. For unattended work, we suggest 24 hours. Swarm does not require this setting.
+
+```bash
+hermes config set sessions.orphan_end_grace_s 86400
+```
+
+This keeps all local chats in the profile in memory longer and delays end-of-chat actions. It applies when the last viewer next leaves, without a restart. It does not keep an explicitly ended chat alive. See [When you close the chat](docs/operations.md#when-you-close-the-chat).
 
 ## Roadmap and links
 
@@ -427,6 +442,7 @@ Read the project documentation or report issues through these links:
 - [Changelog](CHANGELOG.md) for release notes and migration notices.
 - [Operations guide](docs/operations.md) for full CLI output, troubleshooting, backup, and restore steps.
 - [Plan JSON shape](docs/plan-shape.md) for structured threads, tasks, and derived state rules.
+- [Routes for Members](docs/routes.md) for setup, descriptions and standing instructions.
 - [Glossary](GLOSSARY.md) for product terms used across tools and the Desktop pane.
 - [Architecture decision records](docs/adr/) for design rationale.
 - [GitHub issues](https://github.com/bwotec/hermes-swarm/issues) for bug reports and feature requests.

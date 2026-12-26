@@ -16,6 +16,7 @@ Canonical vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md) and permanent archite
 - `desktop/`: Desktop Plugin SDK UI `plugin.js`.
 - `docs/adr/`: Architecture Decision Records.
 - `docs/operations.md` and `docs/plan-shape.md`: operational runbook and Plan schema contract.
+- `docs/routes.md`: route setup, descriptions and standing instructions.
 - `tests/`: stdlib `unittest` suite (zero third-party Python test dependencies).
 - `tests/desktop/`: `node --test` suite against a thin fake of `@hermes/plugin-sdk`. It adds no dependency to this repository: `react`, `react-dom`, `jsdom`, and the built Desktop CSS come from a local Hermes Desktop source tree (`SWARM_BOARD_DESKTOP_DIR`). A packaged-only Desktop installation cannot run these tests.
 - `scripts/check.sh`: full local pre-PR gate (requires an installed Hermes Agent checkout).

@@ -4,6 +4,12 @@ All notable changes to Swarm (`swarm-board`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- [All 31 routes](docs/routes.md), with descriptions to copy and a guide to choosing the first few.
+
 ## [1.0.0-beta.2] - 2026-12-26
 
 **Finish active work and [check each profile and back up any existing `swarm.db`](docs/operations.md#upgrade) before updating.** Even a read can upgrade beta.1’s schema 3 to 10. Restart Hermes and the dashboard or the gateway hosting it. Beta.1 cannot open the upgraded database. To downgrade, [restore the old backup](docs/operations.md#restore-a-pre-upgrade-backup); changes since that copy are lost.
