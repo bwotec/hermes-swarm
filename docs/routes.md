@@ -49,7 +49,7 @@ Leave Swarm's `member_models` on `auto` or set it to `routes`. With `model_map`,
 
 ## Names with special effects
 
-- **`advisor`** is the only name that turns on a feature. A stuck worker can ask for one next step. A request can cost money and sends the worker's question and recent history, including its brief, messages, tool calls and results. These may contain private text. The worker, route and main model (both saved and in use) must use the same provider and address. Remove or rename the route to turn advice off. See [Advice for a worker](operations.md#advice-for-a-worker).
+- **`advisor`** is the only name that turns on a feature, on Hermes 1.1.0 or later. A stuck worker can ask for one next step. A request can cost money and sends the worker's question and recent history, including its brief, messages, tool calls and results. These may contain private text. The worker, route and main model (both saved and in use) must use the same provider and address. Remove or rename the route to turn advice off. See [Advice for a worker](operations.md#advice-for-a-worker).
 - **`orchestrate`** is the job of a [Lane's sub-coordinator](operations.md#a-lane-with-a-sub-coordinator). It runs on that route when available. Adding the route does not create a Lane.
 - **`review`, `security`, `judge`, `adversary` and `qa`** suggest the verifier role for a task that has no Member on the roster yet. They do not override a role you assigned.
 - **`general`, `orchestrate`, `observer` and `advisor`** are valid jobs but do not appear among the 27 jobs offered to the Lead. A configured route with one of these names can still appear in the routes list. **`observer`** has no automatic part in a Swarm. Adding it does not start a watcher.

@@ -514,6 +514,7 @@ hermes config set sessions.orphan_end_grace_s 86400
 
 A worker that is stuck can ask another model of yours for one next step, with `swarm_read(action="advice", question="...")`. The answer comes in the same call and only to that worker. See [how to set up routes](routes.md#setup).
 
+- **What it needs.** Hermes 1.1.0 or later. An older version answers `Advice is off: this version of Hermes cannot do it.`, and the rest of the plugin works.
 - **Turning it on and off.** It is on while your `model_map` has a route named `advisor`, and it uses the provider, the model and the effort of that route. Rename or remove the route to turn it off. A change counts from the next call, without a restart. There is no other setting.
 - **When something leaves the machine.** Only at such a call, and only to the provider and the address that already serve this worker. The provider of the worker's Run, of the route and of the main model must be the same, both the saved main model and the one in use. Right before it sends, Swarm asks Hermes where this request would go, with a harmless text that is stopped before it leaves. It looks again before each retry. Otherwise the worker reads that advice is not available and why, and nothing is sent. So there is no advice:
   - when one of the three is unknown, or names another address. Addresses are compared letter by letter: `/teamA` is not `/teama`;
