@@ -31,6 +31,7 @@ class DecisionToolCase(HookTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.sid = self.start_swarm()
+        self.ctx.attachment_host(self, self.root)
 
     def admin(self, action: str, **decision: Any) -> dict[str, Any]:
         args: dict[str, Any] = {"action": action}

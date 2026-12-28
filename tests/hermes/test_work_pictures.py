@@ -22,6 +22,10 @@ SETTING = "work_pictures"
 
 
 class PictureToolCase(PostCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ctx.attachment_host(self, self.root)
+
     def file(self, content: bytes, name: str = "shot.png") -> str:
         path = self.root / name
         path.write_bytes(content)
@@ -90,7 +94,7 @@ class TestPostWithAPicture(PictureToolCase):
 
     def test_the_file_is_read_before_the_store_is_locked(self) -> None:
         order: list[str] = []
-        real_open, real_write = open, SwarmDB.write_transaction
+        real_open, real_write = os.open, SwarmDB.write_transaction
 
         def opened(path: Any, *args: Any, **kw: Any) -> Any:
             if str(path).endswith("shot.png"):
@@ -102,7 +106,7 @@ class TestPostWithAPicture(PictureToolCase):
             return real_write(db, fn, **kw)
 
         shot = self.shot()
-        with mock.patch("builtins.open", opened), mock.patch.object(SwarmDB, "write_transaction", locked):
+        with mock.patch("os.open", opened), mock.patch.object(SwarmDB, "write_transaction", locked):
             self.stored("impl-1", "Look.", picture=shot)
         self.assertEqual(order[:2], ["file", "lock"])
         self.assertEqual(order.count("file"), 1)

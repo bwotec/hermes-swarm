@@ -66,7 +66,7 @@ for (const [language, words] of Object.entries(WORDS)) {
         [
           '**Swarm Board diagnostics**',
           '',
-          '- Swarm Board: 1.0.0-beta.2',
+          '- Swarm Board: 1.0.0-beta.3',
           '- Store schema: 1',
           '- Time: 2027-01-15T08:10:00Z',
           '- Swarm: revision 1, last post 3',
@@ -218,7 +218,7 @@ for (const status of [503, 403, 404]) {
     const text = copied(env)
     assert.deepEqual(
       ['Swarm Board', 'Swarm', 'Members', 'Runs', 'Failed Runs', 'Decisions'].map((name) => line(text, name)),
-      ['1.0.0-beta.2', 'revision 1, last post 3', 'unknown', 'unknown', 'unknown', 'unknown'],
+      ['1.0.0-beta.3', 'revision 1, last post 3', 'unknown', 'unknown', 'unknown', 'unknown'],
     )
     assert.equal(text.endsWith(FORM), true)
   })

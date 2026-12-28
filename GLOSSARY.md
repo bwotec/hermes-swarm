@@ -1,6 +1,6 @@
 # Swarm glossary
 
-Swarm is a coordination plugin for Hermes Agent, registered under the plugin key `swarm-board`. It adds a shared Board, Wave tracking, deterministic status projection, and a Desktop pane that reads all of it and writes only the operator's Answers, on top of native `delegate_task`.
+Swarm is a coordination plugin for Hermes Agent, registered under the plugin key `swarm-board`. It adds a shared Board, Wave tracking, deterministic status projection, and a Desktop pane that reads all of it and writes only what the operator says about Decisions (Answers, Requests for context and Checks), on top of native `delegate_task`.
 
 ## Core entities
 

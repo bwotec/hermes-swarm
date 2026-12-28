@@ -113,6 +113,10 @@ class RefusalCase(SwarmTestCase):
 
 
 class TestLeadRefusals(RefusalCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ctx.attachment_host(self, self.root)
+
     def test_every_refusal_of_swarm_admin(self) -> None:
         asked = self.admin({"action": "ask", "decision": DECISION})
         self.assertEqual(asked["decision"], "D1", asked)

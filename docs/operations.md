@@ -95,7 +95,7 @@ hermes plugins list --plain --no-bundled | grep swarm-board
 ```
 
 ```text
-enabled      git pinned@<sha8> 1.0.0-beta.2 swarm-board
+enabled      git pinned@<sha8> 1.0.0-beta.3 swarm-board
 ```
 
 By default, Hermes resolves the default profile to `~/.hermes` and a named profile to `~/.hermes/profiles/<profile>`, and does not export `HERMES_HOME` to your shell.
@@ -146,7 +146,7 @@ hermes plugins doctor swarm-board --ci
 
 ```text
 Plugin Doctor: $HERMES_HOME/plugins/swarm-board
-  manifest: swarm-board 1.0.0-beta.2 (standalone)
+  manifest: swarm-board 1.0.0-beta.3 (standalone)
   OK: runtime discovery, manifest parsing, import, and registration passed
   registrations: 3 tool(s), 13 hook(s)
 ```
@@ -158,7 +158,7 @@ hermes swarm-board doctor
 ```
 
 ```text
-Swarm Board doctor (plugin 1.0.0-beta.2)
+Swarm Board doctor (plugin 1.0.0-beta.3)
 Database: $HERMES_HOME/plugin-data/swarm-board/swarm.db
   exists: no (created by the first swarm_admin start)
 Unconfirmed Runs in active Swarms: 0
@@ -189,7 +189,7 @@ hermes -p default swarm-board doctor
 ```
 
 ```text
-Swarm Board doctor (plugin 1.0.0-beta.2)
+Swarm Board doctor (plugin 1.0.0-beta.3)
 Database: $HERMES_HOME/plugin-data/swarm-board/swarm.db
   exists: no (created by the first swarm_admin start)
 Unconfirmed Runs in active Swarms: 0
@@ -274,7 +274,7 @@ The backend keeps Board data under `$HERMES_HOME/plugin-data/swarm-board`: the d
 
 ## Settings
 
-Run `hermes plugins config swarm-board` in an interactive terminal to open the settings editor for the ten plugin settings, or redirect input or output to print the plain listing and configuration keys.
+Run `hermes plugins config swarm-board` in an interactive terminal to open the settings editor for the twelve plugin settings, or redirect input or output to print the plain listing and configuration keys.
 You can also change them in Hermes Desktop under **Settings**, then **Plugins**.
 
 ```bash
@@ -299,6 +299,8 @@ swarm-board settings:
     plugins.entries.swarm-board.settings.show_work_links — On by default, the plugin's API names the issues, pull requests and commits each Member worked on, and the tab Members shows them as links. The visible Members list or an authenticated dashboard client can request GitHub details through the service’s gh login, including private titles it can read. Only repository names, issue and pull request numbers, and commit IDs go to GitHub. Off disables links and lookups.
   Tell a working Member that a post calls it: on
     plugins.entries.swarm-board.settings.call_notice — On by default. A working Member may get a reminder in its next request: up to five lines with unread post numbers per Run and one hint after a second command timeout. Each line costs tokens. Other conversations are not changed. Off stops new lines.
+  Extra attachment folders: []
+    plugins.entries.swarm-board.settings.attachment_folders — Extra folders for Decision files and post pictures. Use a list of absolute paths to existing folders. Empty by default. Hermes read protection still applies.
   Pictures of the work: on
     plugins.entries.swarm-board.settings.work_pictures — On by default. A Member can attach one picture with a caption to a post, and the Overview shows the four newest of the Swarm. They are stored in the plugin's database until newer ones replace them or the Swarm closes, and they go to your pane and nowhere else. A picture can show private data, so the Member is told to crop it first. Off: an attached picture is refused, and none is shown.
   Producers start their own checkers: lanes
@@ -308,7 +310,7 @@ swarm-board settings:
 Run `hermes plugins config swarm-board` in a terminal to change them.
 ```
 
-The eleven settings control the following behavior:
+The twelve settings control the following behavior:
 
 - `language` accepts `auto` (default), `en`, or `pt-BR`, and treats any other value as `auto`. In `auto`, Portuguese in the Desktop locale or Hermes `display.language` resolves to `pt-BR`, and every other value resolves to `en`. Desktop labels, Member names and some tool guidance follow the resolved language. Authored Board content is not translated. CLI output, `/swarm-board` replies and skills stay in English.
 - `stall_minutes` defaults to `10`. A Stall occurs on an active Swarm when unfinished work remains and no Member has a confirmed active Run. It also requires at least `stall_minutes` since the latest Swarm creation, Board post, or Run end. A silent open Run reads as unconfirmed (`run_unconfirmed`), not completed, after 15 minutes, or 1.5 × `stall_minutes` if that is longer: a short window never brings that below 15 minutes, because Hermes gives one foreground command up to 10 minutes. If you raise that limit in Hermes, a Member with one long command can be marked while it works.
@@ -325,12 +327,13 @@ The eleven settings control the following behavior:
 - `show_last_action` defaults to `true`, and `false` turns it off. So do `off`, `no` and `0`, also as text, in any case. Everything else is on: no stored value, `null`, any other text, and a configuration that cannot be read. The setting records the kind of the last action of a working Member. See [Last action](#last-action).
 - `show_work_links` defaults to `true`, and only the value `false` turns it off. It shows the issues, pull requests and commits of each Member in **Members**, lets the plugin's API name them, and asks GitHub for their state. See [Work links](#work-links). If settings cannot be read, GitHub lookups remain on while new call reminders turn off. Verify `show_work_links: false` in the serving profile to disable links and lookups.
 - `call_notice` defaults to `true`. Any other value, or a value that cannot be read, turns it off. See [Notice for a working Member](#notice-for-a-working-member).
+- `attachment_folders` defaults to `[]`. To allow an extra folder, set `plugins.entries.swarm-board.settings.attachment_folders` to a list such as `["/srv/reports"]`. Only absolute paths to existing folders count. Invalid entries grant no access. See [Attachment folders](#attachment-folders).
 - `work_pictures` defaults to `true`, and `false`, `off`, `no` and `0` turn it off, by the rule of `show_last_action`. It lets a post carry a picture, and shows the newest ones in **Overview**. See [Pictures of the work](#pictures-of-the-work).
 - `division` defaults to `lanes`. With `checkers`, a producer starts the verifiers and scouts whose brief names it. With `lanes`, two or more distinct Groups with eligible checkers in one call can also get a sub-coordinator once enough subagents are at work. `off` turns both off, and so do `false`, `no` and `0`. Any other value is `lanes`. Where Hermes allows less depth, the default works as `checkers` or `off`. See [A producer that starts its checkers](#a-producer-that-starts-its-checkers) and [A Lane with a sub-coordinator](#a-lane-with-a-sub-coordinator).
 - `lane_size` is an integer of at least `2`. Missing or invalid values default to `8`. It sets the threshold for forming Lanes and the target number of subagents in each. Swarm reads it on each call that adds Members.
 
 Any non-positive or non-integer numeric setting falls back to its built-in default, except that `prune` refuses an unusable `retention_days` value instead of substituting `30`.
-`hermes swarm-board doctor` prints `stall_minutes`, `language`, `member_models` (formatted as `auto (routes)`, `auto (subagents)`, or `auto (unknown)` when `auto`, and the configured value for explicit modes), `member_models_available` with its reason, `default route`, any `note`, and a `Swarm skill (/swarm)` line (`installed (<active skill folder>)`, `missing (run: hermes skills install bwotec/hermes-swarm/skills/swarm)`, `unavailable (requires Hermes runtime)`, or `unavailable (lookup failed)`), not `max_live_members`, `retention_days`, `show_last_action`, `show_work_links`, `call_notice` or `work_pictures`. For `division` the plain-text report shows the setting and effective mode for a new Swarm, detected limits, suggested changes and `lane_size`. Each producer’s route is checked at enlistment. If you see `division: unknown` instead, check the profile and `delegation.independent_completions`.
+`hermes swarm-board doctor` prints `stall_minutes`, `language`, `member_models` (formatted as `auto (routes)`, `auto (subagents)`, or `auto (unknown)` when `auto`, and the configured value for explicit modes), `member_models_available` with its reason, `default route`, any `note`, and a `Swarm skill (/swarm)` line (`installed (<active skill folder>)`, `missing (run: hermes skills install bwotec/hermes-swarm/skills/swarm)`, `unavailable (requires Hermes runtime)`, or `unavailable (lookup failed)`), not `max_live_members`, `retention_days`, `show_last_action`, `show_work_links`, `call_notice`, `attachment_folders` or `work_pictures`. For `division` the plain-text report shows the setting and effective mode for a new Swarm, detected limits, suggested changes and `lane_size`. Each producer’s route is checked at enlistment. If you see `division: unknown` instead, check the profile and `delegation.independent_completions`.
 
 The initial prompt sees routes from session start. Use `swarm_admin(action="routes")` for the current list. Changing the delegation backend requires a new session. Before dispatch, an unassigned task can block an active Lead’s entire batch. Enlist first, then use the returned headers. Reserve `[swarm:outside]` for unrelated work.
 
@@ -961,6 +964,7 @@ A **Decision** is a question the Lead puts to the operator, who answers it in th
 - `subject` is one line of at most 24 characters that the operator filters by. `blocks` says what waits for the answer: a text, which counts as one item per line, or a list with one item per Decision, issue, pull request or piece of work. Both forms hold at most 200 characters in total, the line breaks between items included. The card says **Unblocks 2** and names the items. An empty list means that nothing waits, and a list with an empty item is refused.
 - A revision with only `subject` or `blocks` is a classification. It keeps the revision number, the time of the last update, the marks in the pane, a request for context and a check, and it adds no Board post. The result has `"classification_only": true`. It needs an open Decision and the Lead, like any other revision.
 - With an `id`, `ask` revises that open Decision and raises its revision, except for a classification, described above. Only the fields in the call change, and `null` clears an optional one. `seq` stays the number of the post that first asked it.
+- Both `details_path` and `images[].path` follow the [attachment rules](#attachment-folders).
 - `details_path` is the absolute path of a regular UTF-8 file of at most 64 KiB. Its text is copied into the store during the call, so a later change to the file changes nothing. A relative path, a directory, a FIFO or device, an unreadable or larger file, other encodings, and `details` together with `details_path` are refused.
 - `images` is a list of at most 4 `{"path": "<absolute path>", "caption": "<text>"}`. Each file is a PNG, JPEG or WebP image of at most 1 MiB, recognised by its content and not by its name. The caption is required (at most 120 characters) and is the alternative text of the image. The bytes are copied into the store during the call, and the path is not kept. An animated WebP file plays on the card, which is how a short silent clip fits there; there is no other video. A revision with new `images` replaces all the old ones; without them, or with `null` or an empty list, the old ones stay, so removing every image means withdrawing the Decision and asking again. One Swarm holds at most 20 MiB of images over all its Decisions, answered and withdrawn ones included, and an `ask` that would exceed it is refused (`conflict`).
 - `swarm_admin(action="withdraw", decision={"id": "D3", "reason": "..."})` takes an open Decision back. An answered or withdrawn Decision can be neither revised nor withdrawn (`conflict`).
@@ -1248,7 +1252,7 @@ hermes swarm-board doctor
 ```
 
 ```text
-Swarm Board doctor (plugin 1.0.0-beta.2)
+Swarm Board doctor (plugin 1.0.0-beta.3)
 Database: $HERMES_HOME/plugin-data/swarm-board/swarm.db
   exists: yes
   journal_mode: wal
@@ -1283,7 +1287,7 @@ hermes swarm-board doctor --json
 {
   "ok": true,
   "plugin": "swarm-board",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "db": {
     "path": "$HERMES_HOME/plugin-data/swarm-board/swarm.db",
     "exists": true,
@@ -1503,11 +1507,21 @@ Some parts of the pane move as long as something goes on: the ant of a Member th
 - Everything stands still while you do not see the pane, with the reduced motion setting of your system, and in a Swarm that ended. At a past post of Replay the ants stand still too, and no line of a wait is drawn.
 - A task has no state of its own: it has the state of its owner, or one worked out from [all of them](plan-shape.md#several-owners). So the chips of all tasks of a working Member move.
 
+### Attachment folders
+
+For `details_path`, `images[].path` and `picture.path`, give an absolute path. The file must resolve inside one of these folders:
+
+- The project of the calling chat. A Member can have a different project from the Lead. An unknown project, `/`, your home, the Hermes home or any folder containing the Hermes home does not count as a project.
+- The temporary folder of the Hermes process.
+- A folder listed in `plugins.entries.swarm-board.settings.attachment_folders` (empty by default). Choose a narrow folder whose files you intend to share.
+
+A symbolic link works only if its target qualifies, even when the link is a parent folder. Files with multiple hard links are refused. Hermes must allow both the given path and the resolved path. No setting overrides a block, a missing check or a failed check. If any file is refused, the call stores nothing, even on a revision. Use `details` for non-sensitive text, copy a safe file into the project or ask the operator to permit its folder.
+
 ### Pictures of the work
 
 A Member or the Lead can attach one picture to a post: `swarm_post(text=..., picture={"path": "<absolute path>", "caption": "<text>"})`. **Overview** then shows the four newest pictures of the Swarm, oldest first, each with its time, its caption and a link to its post. Click one to enlarge it, or press **Compare** to see the two newest side by side and choose others. Click the heading to fold the section and again to open it: while it is folded no picture is read, and the pane remembers your choice on this computer for every Swarm. The section starts open. Folding it changes only the display; it does not disable attachments.
 
-- The file is a PNG, JPEG or WebP image of at most 1 MiB, recognised by its content, checked by the rules of the images of a Decision. A link to a regular picture is followed. A folder, a pipe, a device, or a link to one is refused. The caption is required, at most 120 characters, because it is also the alternative text.
+- The file is a PNG, JPEG or WebP image of at most 1 MiB, recognised by its content, checked by the rules of the images of a Decision. The [attachment rules](#attachment-folders) apply to the picture, including any links. A folder, a pipe, a device, or a link to one is refused. The caption is required, at most 120 characters, because it is also the alternative text.
 - The file is copied when the post is stored, so a later change of the file changes nothing. A refused picture stores no post, and the answer says what to do.
 - A Swarm keeps four pictures. The fifth removes the oldest, and closing or abandoning the Swarm removes all of them. The post and its caption stay, and the Board says that the image is no longer kept. Backups you made keep what they hold.
 - **Private data.** A picture can show customer data, a name or a token. The tool tells the Member to crop it first, but nothing checks what a picture shows. It is stored in `swarm.db` and goes only to your pane, not to a model, a service, a log, History, `swarm_read` or the `swarm.json` export.

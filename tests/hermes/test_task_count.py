@@ -520,6 +520,7 @@ class TestWithAPictureAndAKey(CountCase):
         super().setUp()
         folder = tempfile.TemporaryDirectory(prefix="swarm-board-count-", dir="/var/tmp")
         self.addCleanup(folder.cleanup)
+        self.ctx.attachment_host(self, Path(folder.name))
         self.file = Path(folder.name) / "shot.png"
         self.file.write_bytes(png())
         self.picture = {"path": str(self.file), "caption": "The form"}

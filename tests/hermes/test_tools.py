@@ -133,11 +133,14 @@ class TestRegistration(PluginTestCase):
                 "show_last_action",
                 "show_work_links",
                 "call_notice",
+                "attachment_folders",
                 "work_pictures",
                 "division",
                 "lane_size",
             },
         )
+        folders = schema["attachment_folders"]
+        self.assertEqual((folders["type"], folders["default"]), ("list", "[]"))
         self.assertEqual(
             (schema["division"]["choices"], schema["division"]["default"]),
             ('[lanes, checkers, "off"]', "lanes"),

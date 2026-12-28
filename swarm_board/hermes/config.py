@@ -168,6 +168,11 @@ def read_show_last_action(ctx: Any) -> bool:
     return on_by_default(_setting(ctx, "show_last_action", None))
 
 
+def read_attachment_folders(ctx: Any) -> list[str]:
+    values = _setting(ctx, "attachment_folders", [])
+    return [value for value in values if isinstance(value, str)] if isinstance(values, list) else []
+
+
 def read_work_pictures(ctx: Any) -> bool:
     """Whether a post may carry a picture, by the rule that the API uses too."""
     return on_by_default(_setting(ctx, "work_pictures", None))

@@ -6,7 +6,8 @@ Only the newest beta receives fixes.
 
 | Version | Supported |
 | --- | --- |
-| `1.0.0-beta.2` | Yes |
+| `1.0.0-beta.3` | Yes |
+| `1.0.0-beta.2` | No |
 | `1.0.0-beta.1` | No |
 
 ## Reporting a Vulnerability

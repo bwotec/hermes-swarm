@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
-import stat
 import threading
 import time
 from bisect import bisect_left
@@ -93,6 +91,7 @@ from ..core.task_counts import parse_count
 from ..core.write_sets import git_owner as write_set_git_owner
 from ..host_start import host_start_reader
 from ..pane_news import tell_panes
+from .attachments import read_attachment
 from .config import (
     CHECKERS,
     LANES,
@@ -219,6 +218,11 @@ _MEMBER_ITEM: dict[str, Any] = {
     "required": ["brief"],
 }
 
+_ATTACHMENT_PATH = (
+    "Absolute path in the calling chat's project, the process temporary folder or attachment_folders. "
+    "Hermes must allow it. No multiple hard links."
+)
+
 _DECISION: dict[str, Any] = {
     "type": "object",
     "description": (
@@ -253,7 +257,7 @@ _DECISION: dict[str, Any] = {
         "details": {"type": "string", "description": "Optional Markdown, max 64 KiB"},
         "details_path": {
             "type": "string",
-            "description": "Instead of details: absolute path of a UTF-8 file; its text is copied now",
+            "description": "Instead of details: UTF-8 file copied now. " + _ATTACHMENT_PATH,
         },
         "evidence": {
             "type": "array",
@@ -281,7 +285,7 @@ _DECISION: dict[str, Any] = {
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Absolute path of a PNG, JPEG or WebP file, max 1 MiB",
+                        "description": "PNG, JPEG or WebP file, max 1 MiB. " + _ATTACHMENT_PATH,
                     },
                     "caption": {
                         "type": "string",
@@ -440,7 +444,7 @@ SWARM_POST_SCHEMA: dict[str, Any] = {
                     "copied now, and the Swarm keeps its four newest. Crop out private data first."
                 ),
                 "properties": {
-                    "path": {"type": "string", "description": "Absolute path"},
+                    "path": {"type": "string", "description": _ATTACHMENT_PATH},
                     "caption": {
                         "type": "string",
                         "description": "What changed, max 120 characters; it is also the alternative text",
@@ -1900,55 +1904,35 @@ def _decision_number(value: Any) -> int:
     return int(match[1])
 
 
-def _open_without_waiting(path: str, flags: int) -> int:
-    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
-
-
 _DETAILS_FILE = (
     "Give the absolute path of a regular file that you can read now, or put the text into details."
 )
 _IMAGE_FILE = "Give the absolute path of a regular PNG, JPEG or WebP file that you can read now."
 
 
-def _read_file(path: Any, field: str, limit: int, step: str) -> bytes:
-    """Read the file the Lead names in `field`, bounded, without ever waiting on a FIFO or a device."""
-    if not isinstance(path, str) or not Path(path).is_absolute():
-        raise _invalid(f"{field} must be an absolute path", step)
-    try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
-            raise _invalid(f"{field} must name a regular file", step)
-        with open(path, "rb", opener=_open_without_waiting) as file:
-            data = file.read(limit + 1)
-    except (OSError, ValueError):  # an OSError prints the path, which stays out of the answer
-        raise _invalid(f"{field} cannot be read", step) from None
-    if len(data) > limit:
-        raise _invalid(f"{field} names a file over {limit} bytes")
-    return data
-
-
-def _read_details(path: Any) -> str:
-    data = _read_file(path, "details_path", MAX_DETAILS_BYTES, _DETAILS_FILE)
+def _read_details(ctx: Any, path: Any) -> str:
+    data = read_attachment(ctx, path, "details_path", MAX_DETAILS_BYTES, _DETAILS_FILE)
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise _invalid("details_path must name a UTF-8 text file") from exc
 
 
-def _read_image(value: Any, field: str) -> dict[str, Any]:
+def _read_image(ctx: Any, value: Any, field: str) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise _invalid(f"{field} must be an object with path and caption")
     for key in value:
         if key not in ("path", "caption"):
             raise _invalid(f"Unknown key {field}.{key}; allowed: path, caption")
-    data = _read_file(value.get("path"), f"{field}.path", MAX_IMAGE_BYTES, _IMAGE_FILE)
+    data = read_attachment(ctx, value.get("path"), f"{field}.path", MAX_IMAGE_BYTES, _IMAGE_FILE)
     return {"data": data, "caption": value.get("caption")}
 
 
-def _read_images(value: Any) -> list[dict[str, Any]]:
+def _read_images(ctx: Any, value: Any) -> list[dict[str, Any]]:
     """Copy the images the Lead names; the count is checked before any file is opened."""
     if not isinstance(value, list) or len(value) > MAX_IMAGES:
         raise _invalid(f"images must be a list of at most {MAX_IMAGES} items")
-    return [_read_image(item, f"images[{index}]") for index, item in enumerate(value)]
+    return [_read_image(ctx, item, f"images[{index}]") for index, item in enumerate(value)]
 
 
 def _on_a_decision(act: Callable[[_AdminCall], dict[str, Any]]) -> Callable[[_AdminCall], dict[str, Any]]:
@@ -1977,9 +1961,9 @@ def _admin_ask(call: _AdminCall) -> dict[str, Any]:
     if details_path is not None:
         if fields.get("details") is not None:
             raise _invalid("details and details_path cannot be given together")
-        fields["details"] = _read_details(details_path)
+        fields["details"] = _read_details(call.ctx, details_path)
     if fields.get("images") is not None:
-        fields["images"] = _read_images(fields["images"])
+        fields["images"] = _read_images(call.ctx, fields["images"])
     if decision_id is None:
         record = call.board.ask_decision(swarm.id, fields)
     elif check is not None and not fields:
@@ -2703,7 +2687,7 @@ def _post_picture(ctx: Any, value: Any) -> ImageFile | None:
             "Pictures on posts are turned off in the settings of the plugin. Nothing was stored.",
             "Post again without picture.",
         )
-    return validate_image(_read_image(value, "picture"), "picture")
+    return validate_image(_read_image(ctx, value, "picture"), "picture")
 
 
 def _post(ctx: Any, raw_args: Any, runtime: Mapping[str, Any]) -> dict[str, Any]:

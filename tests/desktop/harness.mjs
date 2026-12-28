@@ -1047,7 +1047,7 @@ export function fakeBackend({ language = 'auto', hermesLanguage = null, swarms =
         return {
           ok: true,
           plugin: 'swarm-board',
-          version: '1.0.0-beta.2',
+          version: '1.0.0-beta.3',
           db: {
             exists: all.length > 0,
             journal_mode: 'wal',

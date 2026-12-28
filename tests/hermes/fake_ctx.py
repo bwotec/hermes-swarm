@@ -699,6 +699,17 @@ class FakePluginContext:
     def set_delegation(self, **flags: bool) -> None:
         self.config.setdefault("delegation", {}).update(flags)
 
+    def attachment_host(self, test: unittest.TestCase, temporary: Path) -> SimpleNamespace:
+        """Supply the host's file API and a process temporary folder for this test only."""
+        guard = SimpleNamespace(
+            raise_if_read_blocked=mock.Mock(return_value=None),
+            get_read_block_error=mock.Mock(return_value=None),
+            is_project_env_basename=mock.Mock(return_value=False),
+        )
+        test.enterContext(mock.patch.dict(sys.modules, {"agent.file_safety": guard}))
+        test.enterContext(mock.patch("tempfile.gettempdir", return_value=str(temporary)))
+        return guard
+
     def set_setting(self, key: str, value: Any) -> None:
         entry = self.config.setdefault("plugins", {}).setdefault("entries", {}).setdefault(PLUGIN_ID, {})
         entry.setdefault("settings", {})[key] = value

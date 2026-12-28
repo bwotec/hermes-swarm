@@ -1294,7 +1294,7 @@ class TestDashboardShim(_ShimCase):
             manifest,
             {
                 "name": "swarm-board",
-                "version": "1.0.0-beta.2",
+                "version": "1.0.0-beta.3",
                 "tab": {"path": "/swarm-board", "hidden": True},
                 "api": "plugin_api.py",
             },

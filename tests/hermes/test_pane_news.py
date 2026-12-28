@@ -194,6 +194,7 @@ class TestWhatAPostAndAPlanCarry(Listening, CountCase):
         self.sent()
         self.counted()
         self.assertEqual(self.sent(), [NEWS])
+        self.ctx.attachment_host(self, self.root)
         shot = self.root / "shot.png"
         shot.write_bytes(png())
         shown = self.say("qa-1", "Look.", picture={"path": str(shot), "caption": "The form"})

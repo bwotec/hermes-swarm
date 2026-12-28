@@ -1,6 +1,6 @@
 manifest_version: 2
 name: swarm-board
-version: "1.0.0-beta.2"
+version: "1.0.0-beta.3"
 description: >-
   Coordinated agent swarms on top of native delegate_task: durable board with
   @mentions, cursors, deterministic stall/overview projection, and a Desktop
@@ -59,6 +59,11 @@ config_schema:
     default: true
     label: Tell a working Member that a post calls it
     description: "On by default. A working Member may get a reminder in its next request: up to five lines with unread post numbers per Run and one hint after a second command timeout. Each line costs tokens. Other conversations are not changed. Off stops new lines."
+  attachment_folders:
+    type: list
+    default: []
+    label: Extra attachment folders
+    description: "Extra folders for Decision files and post pictures. Use a list of absolute paths to existing folders. Empty by default. Hermes read protection still applies."
   work_pictures:
     type: bool
     default: true

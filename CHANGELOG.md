@@ -6,9 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added
+## [1.0.0-beta.3] - 2026-12-28
+
+### Security
+
+**If you attach files from another folder**, add its absolute path to `plugins.entries.swarm-board.settings.attachment_folders` (an empty list by default). Only existing folders count. By default, Swarm reads Decision text files, Decision images and post pictures only from the calling chat’s project folder and the Hermes process’s temporary folder. The filesystem root, your home and folders containing the Hermes home do not qualify as project folders.
+
+Swarm refuses protected files even in allowed folders, symlinks that resolve outside the allowed folders and files with more than one hard link. If the Hermes file guard is unavailable or fails, Swarm reads no attachment.
+
+**Check earlier attachments.** Earlier versions could copy any readable file an agent named into the profile’s unencrypted store, subject to attachment type and size limits. Updating does not remove those copies. If a secret was copied, revoke or rotate it and check your backups.
+
+Closing a Swarm clears post pictures but keeps Decisions, including their text and images. To remove those records, close the Swarm and wait until it has been closed for more than a day. In that profile, preview `hermes swarm-board prune --older-than 1d`. Add `--apply` only if you want to delete **every Swarm closed for more than a day** and its history, not just one Decision. Pruning is not secure erasure and does not change backups.
+
+### Documentation
 
 - [All 31 routes](docs/routes.md), with descriptions to copy and a guide to choosing the first few.
+- The [guide to advice](docs/operations.md#advice-for-a-worker) clarifies that advice requires Hermes 1.1.0 or later.
 
 ## [1.0.0-beta.2] - 2026-12-26
 

@@ -4,29 +4,29 @@ Swarm is a Hermes Agent plugin for tasks where one subagent needs another’s re
 
 **Before you try it:** The example starts two subagents, a worker and a verifier. Depending on your model provider, both can cost money. Their briefs, tool results and Board messages go to your configured models. Swarm doesn’t encrypt the local Board. Work links ask GitHub for details by default. [What leaves your machine and how to turn off lookups](#what-the-plugin-reads-and-writes).
 
-[![Beta 1.0.0-beta.2](https://img.shields.io/badge/beta-1.0.0--beta.2-orange)](https://github.com/bwotec/hermes-swarm/releases/tag/v1.0.0-beta.2) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Beta 1.0.0-beta.3](https://img.shields.io/badge/beta-1.0.0--beta.3-orange)](https://github.com/bwotec/hermes-swarm/releases/tag/v1.0.0-beta.3) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ![Swarm, Live board for subagents. A crowned pixel-art queen ant at the center of a dark honeycomb surrounded by six worker and verifier ants linked by mention arcs.](docs/media/hero.png)
 
-[![Swarm for Hermes Agent: hermesagent.com/marketplace/swarm-board. Ants circle the question “Ready to /swarm?” Link opens the beta.2 release.](docs/media/swarm-loop.gif)](https://github.com/bwotec/hermes-swarm/releases/tag/v1.0.0-beta.2)
+[![Swarm for Hermes Agent: hermesagent.com/marketplace/swarm-board. Ants circle the question “Ready to /swarm?” Link opens the beta.3 release.](docs/media/swarm-loop.gif)](https://github.com/bwotec/hermes-swarm/releases/tag/v1.0.0-beta.3)
 
 For example, a worker drafts an upgrade checklist. A verifier spots a missing backup step. The worker corrects the checklist. Their shared message log, the **Board**, lets you follow the handoff in Hermes Desktop without reading separate transcripts.
 
 ## Install
 
-**Public beta 1.0.0-beta.2.** You need Git and Hermes Agent `>=1.0.0` on Linux or macOS. Windows is not supported. Work links show GitHub issues, pull requests and commits. If your Hermes model configuration includes a route named `advisor`, a worker can ask for a paid second opinion. [See what the advisor receives](#what-the-plugin-reads-and-writes) before using it.
+**Public beta 1.0.0-beta.3.** You need Git and Hermes Agent `>=1.0.0` on Linux or macOS. Windows is not supported. Work links show GitHub issues, pull requests and commits. If your Hermes model configuration includes a route named `advisor`, a worker can ask for a paid second opinion. [See what the advisor receives](#what-the-plugin-reads-and-writes) before using it.
 
 **Coming from beta.1?** Finish active work and follow the [upgrade steps](#upgrade) to back up each profile before updating. Even a read can migrate schema 3 to 10. If **Send** returns 405, restart the dashboard or the gateway that hosts it.
 
 Run these commands on the machine that runs Hermes, in the profile you use for chat. Swarm needs no extra Python packages or environment variables. It leaves your delegation settings alone.
 
 ```bash
-TAG=v1.0.0-beta.2
+TAG=v1.0.0-beta.3
 SHA=$(git ls-remote --tags https://github.com/bwotec/hermes-swarm.git "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f1)
 hermes plugins install bwotec/hermes-swarm --ref "${SHA:?Release tag not found. Check Git and the release page.}" --enable
 ```
 
-Hermes needs the full 40-character commit SHA. The first two lines look it up from the [release tag](https://github.com/bwotec/hermes-swarm/releases/tag/v1.0.0-beta.2).
+Hermes needs the full 40-character commit SHA. The first two lines look it up from the [release tag](https://github.com/bwotec/hermes-swarm/releases/tag/v1.0.0-beta.3).
 
 If Hermes asks you to restart the gateway, restart it before you open a new chat. For Hermes Desktop, select the same profile, open **Hermes Market**, select **Plugins**, and turn on `swarm-board`. In Classic, open **Capabilities**, select **Plugins**, and turn on the same switch. The terminal command enables the plugin for that profile. The Desktop pane has a separate switch. If you use only the terminal, skip the Desktop switch.
 
@@ -48,7 +48,7 @@ Use a profile with a working chat model and delegation enabled. In a new Hermes 
 
 **What to look for.** In the **Members** tab, find the two subagents by `@name`. **Route** shows which model configuration was requested for the job. It doesn’t prove which model ran. In `hermes swarm-board show <id>`, look for their names in the `MEMBER` table. On the **Board** or in `Recent posts`, look for the worker’s checklist and the verifier’s check. The final checklist puts backup before upgrade and restart after upgrade. Posts stay readable after the Swarm closes.
 
-**Nothing starts?** Run `hermes plugins doctor swarm-board --ci` in the chat profile. Expect `registrations: 3 tool(s), 13 hook(s)`. Check that `hermes swarm-board doctor` shows `1.0.0-beta.2`, then start a new chat. If the command works but no worker starts, check that this chat can delegate. [Troubleshooting](docs/operations.md#when-something-fails).
+**Nothing starts?** Run `hermes plugins doctor swarm-board --ci` in the chat profile. Expect `registrations: 3 tool(s), 13 hook(s)`. Check that `hermes swarm-board doctor` shows `1.0.0-beta.3`, then start a new chat. If the command works but no worker starts, check that this chat can delegate. [Troubleshooting](docs/operations.md#when-something-fails).
 
 The screenshots below show a different project: signs for a night ferry, not your checklist.
 
@@ -211,7 +211,7 @@ Change the plugin settings in Hermes Desktop under **Settings**, then **Plugins*
 hermes plugins config swarm-board < /dev/null
 ```
 
-These settings apply to the active profile under `plugins.entries.swarm-board.settings.<key>`. You can leave the defaults for your first Swarm. There are eleven plugin settings.
+These settings apply to the active profile under `plugins.entries.swarm-board.settings.<key>`. You can leave the defaults for your first Swarm. There are twelve plugin settings.
 
 | Setting | Default | What it controls | Takes effect |
 | --- | --- | --- | --- |
@@ -223,6 +223,7 @@ These settings apply to the active profile under `plugins.entries.swarm-board.se
 | `show_last_action` | `true` | Records the kind of the tool a working Member uses, such as `read` or `edit`, and shows it with its time. `false` turns it off, and so do `off`, `no` and `0`. | Off: next refresh. On: the Member's next recorded action. |
 | `show_work_links` | `true` | Shows the issues, pull requests and commits each Member worked on in **Members**, and asks GitHub for their state. See [what goes to GitHub](#what-the-plugin-reads-and-writes). Only `false` turns it off. | The next time you open **Members**. |
 | `call_notice` | `true` | A working Member may get reminders about unread calls and one hint after two command timeouts. | On: next tool step. Off: next request, for new lines. |
+| `attachment_folders` | `[]` | Extra folders for attachments. List absolute paths to existing folders. Invalid entries grant no access. | Next attachment. |
 | `work_pictures` | `true` | Lets a Member attach a picture to a post, and shows the newest ones in **Overview**. `false` turns it off, and so do `off`, `no` and `0`. | Next refresh, and the next post. |
 | `division` | `lanes` | `checkers` lets a producer start the verifiers and scouts whose brief names it. The Lead then gets one result for the work and its checks. Needs `delegation.max_spawn_depth` of `2` or more. `lanes` does the same, and with many subagents at once it adds a sub-coordinator, which is one more agent. Needs `3` or more. Hermes sets `1`, and then a Swarm works as with `off`. `hermes swarm-board doctor` says what is in effect. | The next Swarm you start. |
 | `lane_size` | `8` | Minimum number of subagents at work for Lanes and target size of each Lane, including producers and checkers. Minimum `2`. | When starting a Swarm or adding Members. |
@@ -301,6 +302,7 @@ Swarm supports English, coded `en`, and Brazilian Portuguese, coded `pt-BR`, for
 - **Chat and delegation.** Swarm adds a naming instruction to every main chat, a protocol to participating subagents and a Board link to the first reply after start. Briefs, tool results, Board messages and your answers can reach the configured models. Swarm can block unassigned dispatches and set, replace or remove a Member’s route according to `member_models`. It does not replace the delegation backend or edit `config.yaml`. Chat turns can cost money.
 - **Reminders.** By default `call_notice` can add up to five lines per Run about unread calls, with post numbers rather than text or authors. It can also give one hint after two commands hit the host time limit. These lines use tokens and are best effort. `call_notice: false` stops new lines without a restart; previous lines stay in context. Read the Board before delivery.
 - **Advice.** Only a worker can use `swarm_read(action="advice", question="...")`. A `model_map` route named `advisor` enables it on Hermes 1.1.0 or later. Rename or remove that route to turn it off on the next call. Swarm checks that the worker, route and main model agree on the provider and that the request goes to the worker’s address. It refuses uncertain or changed destinations. The advisor gets a question of up to 300 characters and up to 240,000 characters of shortened history: brief, messages, tool calls and results, possibly including file contents and command output. The worker’s system prompt, private thinking and pictures are excluded. Hermes masks recognized credentials, not all private text. Calls use tokens on your account. Up to three calls per Run and 50 per Swarm in 24 hours, including failed attempts. The worker waits up to 115 seconds; a request may finish later. Only the worker receives the answer directly. Board History records metadata, not the exchange. The session can retain the answer and a provider error in Hermes logs can echo input.
+- **Attachment folders.** Decision text files (`details_path`), Decision images and post pictures must resolve inside the calling chat’s project, the Hermes process’s temporary folder or a folder listed in `attachment_folders`. An unknown project, `/`, your home or a folder containing the Hermes home does not count as a project. Hermes must allow both the supplied path and the target. Multiple hard links are refused. If a file fails a check, the whole call is refused. See [the attachment rules](docs/operations.md#attachment-folders).
 - **Work pictures.** With `work_pictures` on by default, a post can carry a PNG, JPEG or WebP of at most 1 MiB and a caption of up to 120 characters. Crop private data first. Swarm keeps the four newest images for the pane, not for models or the JSON export. Replacement or closure drops image bytes, not posts and captions. Turning this setting off hides stored pictures and refuses new ones; it does not erase them or disable Decision attachments.
 - **History.** Swarm reads settings, skill availability, session titles and end state, working roots and gateway start information. It records model sources, failure categories, counts and Plan hashes. Internal rows can also hold reminder text and tool-result IDs and digests, the Lead’s process and machine, and the latest count and its unit. Displayed History is not a dump of the database. Transcripts stay in Hermes.
 
@@ -349,12 +351,12 @@ Before this one-way migration, [check each profile and back up its database if i
 For a Git install pinned with `--ref`, `hermes plugins update swarm-board` refuses to overwrite the pinned install. Reinstall with `--force --ref` pointing to the target release commit SHA:
 
 ```bash
-TAG=v1.0.0-beta.2
+TAG=v1.0.0-beta.3
 SHA=$(git ls-remote --tags https://github.com/bwotec/hermes-swarm.git "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f1)
 hermes plugins install bwotec/hermes-swarm --force --ref "${SHA:?Release tag not found. Check Git and the release page.}" --enable
 ```
 
-Replace `v1.0.0-beta.2` in `TAG` with the target release tag, or pass the 40-character commit SHA directly.
+Replace `v1.0.0-beta.3` in `TAG` with the target release tag, or pass the 40-character commit SHA directly.
 
 If you installed the separate `/swarm` skill, update it with:
 
