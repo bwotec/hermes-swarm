@@ -29,8 +29,9 @@ from .unfinished_notice import leftover_notice
 SKILL_NAMESPACE = PLUGIN_ID  # Hermes names plugin skills "<plugin name>:<skill>"
 # Hermes refuses (returns None for) a name a built-in command already owns; the next one is tried.
 COMMAND_NAMES = ("swarm-board", "swarmboard")
-COMMAND_DESCRIPTION = "Status, Board, open and close of this session's Swarm"
-COMMAND_ARGS_HINT = "[status | board [--tail N] | open | close]"
+# Bare invocation already means status. An args_hint puts Desktop in text-entry mode,
+# so advertise optional subcommands here instead; the handler still receives raw arguments.
+COMMAND_DESCRIPTION = "This session's Swarm: [status | board [--tail N] | open | close]"
 # Read-only inspection must work while the Lead's turn runs (Hermes holds other commands).
 COMMAND_BUSY_POLICY = "dispatch"
 
@@ -41,8 +42,11 @@ Usage:
   /{cmd} open              how to follow the Board from a terminal
   /{cmd} close             close the active Swarm with a [done] post
 
-Start a Swarm with /swarm <goal> (or /{skill}:coordinator <goal>)."""
-NO_ACTIVE = "No active Swarm in this session. Start one with /swarm <goal>."
+Start a Swarm with /{skill}:coordinator <goal> (or /swarm <goal> if the separate skill is installed)."""
+DESKTOP_HINT = (
+    "In Hermes Desktop, the Swarm Board command in the command palette (Cmd+K or Ctrl+K) "
+    "opens the Swarm Board pane."
+)
 
 
 def _active_swarm(ctx: Any, session_id: str) -> tuple[SwarmBoard, SwarmRecord] | None:
@@ -77,7 +81,10 @@ class _Call:
     args: tuple[str, ...]
 
     def no_active(self) -> str:
-        return NO_ACTIVE + "\n\n" + _usage(self.cmd)
+        return (
+            f"No active Swarm in this session. /{self.cmd} checks progress; it does not start a Swarm.\n"
+            f"{DESKTOP_HINT}\n\n{_usage(self.cmd)}"
+        )
 
 
 def _status(call: _Call) -> str:
@@ -158,8 +165,7 @@ def _open(call: _Call) -> str:
         f"{directive(swarm.id)}\n"
         "Follow this Swarm's Board from a terminal (same profile):\n"
         f"  hermes -p {profile} swarm-board tail {swarm.id} --follow\n"
-        "In Hermes Desktop, the Swarm Board command in the command palette (Cmd+K or Ctrl+K) "
-        "opens the Swarm Board pane."
+        f"{DESKTOP_HINT}"
     )
 
 

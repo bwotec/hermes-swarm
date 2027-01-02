@@ -618,6 +618,9 @@ On a profile without the `swarm` skill installed, start a Swarm with the long fo
 The plugin registers `/swarm-board` in Hermes chat sessions, falling back to `/swarmboard` if Hermes refuses `/swarm-board` (such as a reserved built-in command); when another plugin already registers `/swarm-board`, Hermes can replace that plugin's entry rather than refusing the name.
 It uses `busy_policy="dispatch"`, so it executes even while the Lead's turn is in progress.
 
+In Hermes Desktop, select `/swarm-board` from the suggestions or paste it at the start of the message. The command appears as a chip. You can still type a subcommand after it, for example `board --tail 5`.
+Sending `/swarm-board` checks progress in this session. It does not start a Swarm or open a pane. To see the Board even when this session has no active Swarm, press Cmd+K or Ctrl+K and select **Swarm Board**.
+
 The control slash command provides four subcommands over the current session's active Swarm:
 
 - `/swarm-board` or `/swarm-board status` prints a compact summary of the active Swarm.
@@ -625,7 +628,7 @@ The control slash command provides four subcommands over the current session's a
 - `/swarm-board open` prints the `::swarm-board{id="<id>"}` directive line, a `hermes -p <profile> swarm-board tail <id> --follow` command that must run under the Lead's profile, and a note pointing to the Desktop command palette (Cmd+K or Ctrl+K). It opens no pane.
 - `/swarm-board close` closes the active Swarm on the Board with a system `[done]` post, stops no Member, and lists any still-running Members.
 
-Any unknown subcommand prints the usage ending with `/swarm <goal>` (and the long form `/swarm-board:coordinator <goal>`).
+If there is no active Swarm or the subcommand is unknown, the usage points to `/swarm-board:coordinator <goal>` and labels `/swarm <goal>` as a separate skill. `close` reports when there is nothing to close.
 
 The plugin bundles three skills that agents load with `skill_view`:
 

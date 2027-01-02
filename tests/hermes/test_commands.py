@@ -57,10 +57,10 @@ class TestRegistration(CommandCase):
         self.assertNotIn("swarm", self.ctx.commands)
         command = self.ctx.commands["swarm-board"]
         self.assertEqual(command.busy_policy, "dispatch")
-        self.assertTrue(command.description)
+        self.assertIn("[status | board [--tail N] | open | close]", command.description)
         self.assertNotIn("start", command.description.lower())
-        self.assertTrue(command.args_hint)
-        self.assertNotIn("start", command.args_hint.lower())
+        self.assertEqual(command.args_hint, "")
+        self.assertIsNone(command.argument_mode)
         self.assertFalse(self.db_path.exists())
         self.assertEqual(list(self.root.iterdir()), [])
 
@@ -70,8 +70,10 @@ class TestRegistration(CommandCase):
         self.assertEqual(set(ctx.commands), {"swarmboard"})
         self.assertNotIn("swarm", ctx.commands)
         self.assertEqual(ctx.commands["swarmboard"].busy_policy, "dispatch")
+        self.assertEqual(ctx.commands["swarmboard"].args_hint, "")
+        self.assertIsNone(ctx.commands["swarmboard"].argument_mode)
         out = ctx.run_command("swarmboard", "", session_id=LEAD)
-        self.assertIn("No active Swarm in this session. Start one with /swarm <goal>.", out)
+        self.assertTrue(out.startswith("No active Swarm in this session."), out)
         for sub in ("[status]", "board [--tail N]", "open", "close"):
             self.assertIn(f"/swarmboard {sub}", out)
         self.assertNotIn("/swarm-board ", out)
@@ -105,13 +107,14 @@ class TestRegistration(CommandCase):
 
 class TestStatus(CommandCase):
     def test_no_active_swarm_prints_starter_usage_and_creates_no_database(self) -> None:
-        for raw in ("", "status"):
+        for raw in ("", "status", "board", "open"):
             out = self.swarm_board(raw)
-            self.assertIn("No active Swarm in this session. Start one with /swarm <goal>.", out)
+            self.assertTrue(out.startswith("No active Swarm in this session."), out)
+            self.assertIn("Swarm Board", out)
+            self.assertIn("Cmd+K or Ctrl+K", out)
             self.assertNotIn("/swarm-board start", out)
-            last_line = out.splitlines()[-1]
-            self.assertIn("/swarm <goal>", last_line)
-            self.assertIn("/swarm-board:coordinator <goal>", last_line)
+            self.assertIn("Start a Swarm with /swarm-board:coordinator <goal>", out)
+            self.assertIn("/swarm <goal> if the separate skill is installed", out)
         self.assertFalse(self.db_path.exists())
         self.assertEqual(list(self.root.iterdir()), [])
 

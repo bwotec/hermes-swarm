@@ -8,7 +8,6 @@ from .hermes.advice import Advice
 from .hermes.call_notice import CallNotice
 from .hermes.cli import CLI_DESCRIPTION, CLI_HELP, CLI_NAME, cli_command
 from .hermes.commands import (
-    COMMAND_ARGS_HINT,
     COMMAND_BUSY_POLICY,
     COMMAND_DESCRIPTION,
     COMMAND_NAMES,
@@ -62,7 +61,6 @@ def register(ctx: Any) -> None:
             name,
             command_handler(ctx, name),
             description=COMMAND_DESCRIPTION,
-            args_hint=COMMAND_ARGS_HINT,
             busy_policy=COMMAND_BUSY_POLICY,
         )
         if registration is not None:
